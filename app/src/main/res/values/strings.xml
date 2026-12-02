@@ -77,6 +77,6 @@
     <string name="protected_screen">Отключение защищено — откройте Страж вкладок</string>
     <string name="version_line">Версия %1$s</string>
     <string name="check_updates">Проверить обновления</string>
-    <string name="edit_prefixes">Начинается с адреса (по одному в строке)</string>
+    <string name="edit_prefixes">Начало адреса или ссылка на Telegram-канал (по одной в строке)</string>
     <string name="edit_only_hosts">Слова только на сайтах (через запятую; пусто — везде)</string>
 </resources>

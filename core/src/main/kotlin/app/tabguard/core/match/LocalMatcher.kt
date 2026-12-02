@@ -6,6 +6,7 @@ import app.tabguard.core.model.Verdict
 import app.tabguard.core.model.VerdictSource
 import app.tabguard.core.text.extractHost
 import app.tabguard.core.text.tokenize
+import app.tabguard.core.ui.TelegramProfile
 
 /**
  * On-device matching: domains, then address prefixes, then keywords (scoped by [Category.onlyHosts]).
@@ -21,18 +22,31 @@ object LocalMatcher {
         return ALLOWED_HOSTS.any { host.isWithin(it) }
     }
 
-    fun match(tab: TabSnapshot, categories: List<Category>): Verdict.Block? {
+    fun matchAddress(tab: TabSnapshot, categories: List<Category>): Verdict.Block? {
+        val url = tab.url ?: return null
         val enabled = categories.filter { it.enabled }
-        val host = tab.url?.let(::extractHost)
+        val host = extractHost(url)
         if (host != null) {
             val suffixes = host.suffixes()
             enabled.firstOrNull { c -> suffixes.any(c.domains::contains) }
                 ?.let { return Verdict.Block(it.id, VerdictSource.DOMAIN) }
         }
-        tab.url?.let(::normalizeForPrefix)?.let { address ->
-            enabled.firstOrNull { c -> c.urlPrefixes.any { p -> p.isNotBlank() && address.startsWith(normalizeForPrefix(p)) } }
-                ?.let { return Verdict.Block(it.id, VerdictSource.PREFIX) }
-        }
+        val address = normalizeForPrefix(url)
+        val channel = TelegramProfile.channelAddress(url)
+        enabled.firstOrNull { category ->
+            category.urlPrefixes.any { prefix ->
+                val configuredChannel = TelegramProfile.channelAddress(prefix, bareLink = true)
+                if (configuredChannel != null) channel == configuredChannel
+                else prefix.isNotBlank() && address.startsWith(normalizeForPrefix(prefix))
+            }
+        }?.let { return Verdict.Block(it.id, VerdictSource.PREFIX) }
+        return null
+    }
+
+    fun match(tab: TabSnapshot, categories: List<Category>): Verdict.Block? {
+        matchAddress(tab, categories)?.let { return it }
+        val enabled = categories.filter { it.enabled }
+        val host = tab.url?.let(::extractHost)
         val texts = listOfNotNull(tab.title, tab.url).map(::tokenize)
         enabled.filter { c -> c.onlyHosts.isEmpty() || (host != null && c.onlyHosts.any { host.isWithin(it) }) }.firstOrNull { c ->
             c.keywords.map(::tokenize).filter { it.isNotEmpty() }.any { kw -> texts.any { it.containsPrefixSequence(kw) } }

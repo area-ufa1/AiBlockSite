@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import androidx.core.app.ServiceCompat
@@ -17,12 +18,14 @@ import app.tabguard.core.classify.ClassifierChain
 import app.tabguard.core.lock.Lock
 import app.tabguard.core.lock.LockState
 import app.tabguard.core.lock.ProtectedScreens
+import app.tabguard.core.match.LocalMatcher
 import app.tabguard.core.model.TabSnapshot
 import app.tabguard.core.model.Verdict
 import app.tabguard.core.model.VerdictSource
 import app.tabguard.core.ui.YouTubeShorts
 import app.tabguard.core.pipeline.TabPipeline
 import app.tabguard.core.ui.TabExtractor
+import app.tabguard.core.ui.TelegramProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,7 +55,7 @@ class TabGuardAccessibilityService : AccessibilityService() {
         browsers = queryBrowsers()
         lock = c.settings.lock.stateIn(scope, SharingStarted.Eagerly, LockState())
         val claudeEnabled = c.settings.claudeEnabled.stateIn(scope, SharingStarted.Eagerly, false)
-        val action = BlockAction(this, c.repository, goBack = { performGlobalAction(GLOBAL_ACTION_BACK) })
+        val action = BlockAction(this, c.repository, leaveScreen = ::leaveBlockedScreen)
         blockAction = action
         youtubeCategoryId = c.repository.observeWithCounts()
             .map { rows -> rows.firstOrNull { it.bundledList == "youtube-fun" && it.category.enabled }?.category?.id }
@@ -72,16 +75,47 @@ class TabGuardAccessibilityService : AccessibilityService() {
             guardYouTubeShorts()
             return
         }
-        if (pkg !in browsers) {
+        val p = pipeline ?: return
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString() != pkg) return
+        if (pkg !in browsers && !TelegramProfile.isTelegram(pkg)) {
+            p.clearObservedAddress()
             guardSystemScreen(pkg)
             return
         }
-        val p = pipeline ?: return
-        val root = rootInActiveWindow ?: return
-        TabExtractor.extract(pkg, AccessibilityUiNode(root))?.let(p::submit)
+        val node = AccessibilityUiNode(root)
+        if (TelegramProfile.isTelegram(pkg)) {
+            val address = TelegramProfile.address(node)
+            if (address == null) p.clearObservedAddress()
+            else p.submit(TabSnapshot(pkg, address, null, root.windowId), addressOnly = true)
+        } else {
+            TabExtractor.extract(pkg, node)?.let { p.submit(it.copy(windowId = root.windowId)) }
+        }
     }
 
     override fun onInterrupt() = Unit
+
+    private fun leaveBlockedScreen(tab: TabSnapshot): Boolean {
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString() != tab.packageName || root.windowId != tab.windowId) return false
+        val node = AccessibilityUiNode(root)
+        val telegram = TelegramProfile.isTelegram(tab.packageName)
+        if (telegram) {
+            if (TelegramProfile.address(node) != tab.url) return false
+        } else if (tab.packageName == YouTubeShorts.PACKAGE) {
+            if (!YouTubeShorts.isShortsPlayer(tab.packageName, node)) return false
+        } else {
+            val current = TabExtractor.extract(tab.packageName, node)?.url ?: return false
+            val matched = tab.url ?: return false
+            if (LocalMatcher.normalizeForPrefix(current) != LocalMatcher.normalizeForPrefix(matched)) return false
+        }
+
+        // Closing the Telegram profile with Back would expose the underlying channel again.
+        if (!telegram && performGlobalAction(GLOBAL_ACTION_BACK)) return true
+        val left = performGlobalAction(GLOBAL_ACTION_HOME)
+        if (!left) Log.w(TAG, "Android rejected navigation away from the blocked screen")
+        return left
+    }
 
     /** Shorts in the YouTube app, while «YouTube: развлечения» is on: Back and Claude, like Shorts in a browser. */
     private fun guardYouTubeShorts() {
@@ -96,7 +130,7 @@ class TabGuardAccessibilityService : AccessibilityService() {
             return
         }
         lastShortsBlockAt = now
-        scope.launch { action.perform(SHORTS_TAB, Verdict.Block(categoryId, VerdictSource.PREFIX)) }
+        scope.launch { action.perform(SHORTS_TAB.copy(windowId = root.windowId), Verdict.Block(categoryId, VerdictSource.PREFIX)) }
     }
 
     /** Leaves the settings/uninstall screens that would switch protection off while changes are closed. */
@@ -140,6 +174,7 @@ class TabGuardAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private const val TAG = "TabGuardAccessibility"
         private const val SHORTS_REPEAT_MS = 5_000L
         private val SHORTS_TAB = TabSnapshot(YouTubeShorts.PACKAGE, "https://www.youtube.com/shorts/", "YouTube Shorts")
 

@@ -1,7 +1,12 @@
 package app.tabguard.core.model
 
 /** What the accessibility service saw in the active browser tab. */
-data class TabSnapshot(val packageName: String, val url: String?, val title: String?)
+data class TabSnapshot(
+    val packageName: String,
+    val url: String?,
+    val title: String?,
+    val windowId: Int? = null,
+)
 
 /** Identity of a page for de-duplication and caching. */
 val TabSnapshot.key: String get() = "${url.orEmpty()}|${title.orEmpty()}"

@@ -35,7 +35,7 @@ class BlockActionTest {
     fun setUp() {
         db = AppDatabase.build(app, inMemory = true)
         repo = CategoryRepository(db, BundledLists { "".byteInputStream() })
-        action = BlockAction(app, repo, clock = { 42L }, mainDispatcher = Dispatchers.Unconfined, goBack = { events += "back" })
+        action = BlockAction(app, repo, clock = { 42L }, mainDispatcher = Dispatchers.Unconfined, leaveScreen = { events += "back"; true })
     }
 
     @After
@@ -68,6 +68,15 @@ class BlockActionTest {
         action.perform(TabSnapshot("b", "x.com", "t"), Verdict.Block(id, VerdictSource.DOMAIN))
         assertEquals(listOf("back"), events)
         assertTrue(shadowOf(app).nextStartedActivity != null)
+    }
+
+    @Test
+    fun `stale screen does not open support or count a block`() = runBlocking {
+        val id = repo.observeWithCounts().first().first { it.bundledList == "adult" }.category.id
+        val guarded = BlockAction(app, repo, mainDispatcher = Dispatchers.Unconfined, leaveScreen = { false })
+        guarded.perform(TabSnapshot("b", "x.com", "t"), Verdict.Block(id, VerdictSource.DOMAIN))
+        assertNull(shadowOf(app).nextStartedActivity)
+        assertEquals(0, db.events().count())
     }
 
     @Test

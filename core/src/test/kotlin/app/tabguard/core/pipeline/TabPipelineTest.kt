@@ -21,17 +21,34 @@ class TabPipelineTest {
     private val blocked = mutableListOf<String?>()
     private val unknown = mutableListOf<String>()
 
-    private fun TestScope.pipeline(scope: CoroutineScope = backgroundScope, verdict: suspend (TabSnapshot) -> Verdict) =
+    private fun TestScope.pipeline(scope: CoroutineScope = backgroundScope, categories: List<Category> = cats, verdict: suspend (TabSnapshot) -> Verdict) =
         TabPipeline(
             scope = scope,
             classifier = Classifier { tab, _ -> classified += tab.title; verdict(tab) },
-            categories = { cats },
+            categories = { categories },
             onBlock = { tab, _ -> blocked += tab.title },
             onUnknown = { unknown += it },
             now = { currentTime },
         )
 
     private fun tab(t: String) = TabSnapshot("b", "$t.com", t)
+
+    @Test
+    fun `blocked domain is handled before debounce even while tab events keep arriving`() = runTest {
+        val p = pipeline(categories = listOf(cats.single().copy(domains = setOf("blocked.example")))) {
+            Verdict.Allow
+        }
+        val blockedTab = TabSnapshot("browser", "https://blocked.example", "first")
+        p.submit(blockedTab)
+        advanceTimeBy(100)
+        assertEquals(listOf("first"), blocked)
+        repeat(5) {
+            p.submit(blockedTab.copy(title = "update $it"))
+            advanceTimeBy(100)
+        }
+        assertEquals(listOf("first"), blocked)
+        assertEquals(emptyList<String>(), classified)
+    }
 
     @Test
     fun `events within 500ms are debounced to the last one`() = runTest {
@@ -62,10 +79,11 @@ class TabPipelineTest {
     }
 
     @Test
-    fun `slow classification is not cancelled by next tab`() = runTest {
+    fun `slow classification finishes but cannot block a different tab`() = runTest {
         val p = pipeline { delay(10_000); if (it.title == "A") Verdict.Block(1, VerdictSource.CLAUDE) else Verdict.Allow }
         p.submit(tab("A")); advanceTimeBy(600); p.submit(tab("B")); advanceTimeBy(20_000)
-        assertEquals(listOf("A"), blocked)
+        assertEquals(listOf("A", "B"), classified)
+        assertEquals(emptyList<String>(), blocked)
     }
 
     @Test
