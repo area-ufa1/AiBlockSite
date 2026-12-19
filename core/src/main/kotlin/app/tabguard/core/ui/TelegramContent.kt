@@ -20,9 +20,9 @@ object TelegramContent {
 
     data class Screen(val search: Boolean, private val lines: List<String>) {
         fun match(categories: List<Category>): Verdict.Block? {
-            val tab = TabSnapshot("org.telegram.messenger", "https://t.me/", lines.joinToString("\n"))
-            LocalMatcher.match(tab, categories)?.let { return it }
             for (line in lines) {
+                val tab = TabSnapshot("org.telegram.messenger", "https://t.me/", line)
+                LocalMatcher.match(tab, categories)?.let { return it }
                 for (link in links.findAll(line)) {
                     val address = link.value.trimEnd('.', ',', ')', ']', '!', ';')
                     LocalMatcher.matchAddress(tab.copy(url = address, title = null), categories)?.let { return it }
@@ -37,31 +37,53 @@ object TelegramContent {
     /** Inspect chrome outside lists first. Never use a message as a header or a draft as a query. */
     fun extract(root: UiNode): Screen? {
         val queue = ArrayDeque(listOf(root))
+        val parents = java.util.IdentityHashMap<UiNode, UiNode>()
+        val ancestors = { node: UiNode -> generateSequence(node) { parents[it] }.drop(1) }
         val lists = mutableListOf<UiNode>()
-        var header: String? = null
+        var header: UiNode? = null
+        var possibleHeaders = 0
         var input: UiNode? = null
         var visited = 0
         while (queue.isNotEmpty() && visited++ < 400) {
             val node = queue.removeFirst()
             when (node.className) {
                 LIST -> { lists += node; continue }
-                "android.widget.EditText" -> { if (node.isFocused) input = node; continue }
+                "android.widget.EditText" -> {
+                    if (node.isFocused) {
+                        if (input != null) return null
+                        input = node
+                    }
+                    continue
+                }
                 FRAME -> {
                     val labels = node.children.filter { it.className == LABEL }
-                    if (labels.size >= 2 && subscribers.matches(labels[1].value())) {
-                        header = labels.first().value()
+                    if (labels.size >= 2) {
+                        possibleHeaders++
+                        if (subscribers.matches(labels[1].value())) header = node
                     }
                 }
             }
-            queue.addAll(node.children)
+            for (child in node.children) {
+                parents[child] = node
+                queue.add(child)
+            }
         }
+        if (queue.isNotEmpty()) return null
         val query = input
         if (query != null) {
-            val tabs = lists.any { list ->
+            if (header != null || lists.size > 2) return null
+            val tabs = lists.singleOrNull { list ->
                 val names = list.children.filter { it.className == "android.view.View" }.map { it.value().lowercase() }
                 names.any(searchTabs::contains) && names.any(channelTabs::contains)
-            }
-            if (!tabs) return null
+            } ?: return null
+            // The global field and tab strip live in sibling containers. A draft shares
+            // its pane with a chat list instead, including during screen transitions.
+            val pane = ancestors(query).take(2).firstOrNull { parent ->
+                ancestors(tabs).take(3).any { it === parent }
+            } ?: return null
+            if (lists.any { list -> list !== tabs && ancestors(list).takeWhile { it !== pane }.any {
+                    it === parents[query]
+                } }) return null
             val term = query.text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
             val results = mutableListOf<String>()
             for (list in lists) {
@@ -80,11 +102,14 @@ object TelegramContent {
             }
             return Screen(true, listOf(term.take(512)) + results)
         }
-        val name = header ?: return null
-        val posts = lists.asSequence().flatMap { it.children.asSequence() }
+        val channel = header ?: return null
+        val feed = lists.singleOrNull() ?: return null
+        if (possibleHeaders != 1 || ancestors(channel).take(2).none { it === parents[feed] }) return null
+        val name = channel.children.first { it.className == LABEL }.value()
+        val posts = feed.children.asSequence()
             .filter { it.className == ROW }.take(32).map { it.value().take(4096) }
             .filter { it.isNotBlank() }.toList()
-        val address = if (posts.isEmpty()) TelegramProfile.address(root) else null
+        val address = TelegramProfile.address(feed)
         return Screen(false, listOfNotNull(name.take(256), address) + posts)
     }
 

@@ -68,4 +68,22 @@ class TelegramContentTest {
         assertNotEquals(old, TelegramContent.extract(channel("NSFW", "online")))
         assertEquals(old, TelegramContent.extract(channel("NSFW")))
     }
+
+    @Test fun skipMixedScreensAndDrafts() {
+        assertNull(TelegramContent.extract(frame(channel("новости"), channel("NSFW", "online"))))
+        assertNull(TelegramContent.extract(frame(list(post("NSFW")),
+            frame(label("Автор"), label("100 подписчиков")), frame(label("Контакт"), label("online")))))
+        val tabs = list(Node("android.view.View", "Чаты"), Node("android.view.View", "Каналы"))
+        val draft = Node("android.widget.EditText", "NSFW", isFocused = true)
+        assertNull(TelegramContent.extract(frame(frame(tabs, list()), frame(list(post("hello")), draft))))
+        assertNull(TelegramContent.extract(frame(channel("safe"), search("NSFW"))))
+    }
+
+    @Test fun keepPostBoundariesAndCheckStructuredLinksAlongsideOtherRows() {
+        val header = frame(label("Новости"), label("100 подписчиков"))
+        val posts = list(post("Проверяем слив"), post("Фото кухни"))
+        assertNull(match(frame(posts, header), rule.copy(keywords = listOf("слив фото"))))
+        val profile = frame(list(post("Новости"), Node("android.widget.FrameLayout", "t.me/examplechannel: Ссылка")), header)
+        assertEquals(VerdictSource.PREFIX, match(profile, rule.copy(urlPrefixes = listOf("t.me/examplechannel"))))
+    }
 }
