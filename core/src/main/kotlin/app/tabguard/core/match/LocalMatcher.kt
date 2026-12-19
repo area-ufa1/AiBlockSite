@@ -28,7 +28,8 @@ object LocalMatcher {
         val host = extractHost(url)
         if (host != null) {
             val suffixes = host.suffixes()
-            enabled.firstOrNull { c -> suffixes.any(c.domains::contains) }
+            enabled.firstOrNull { c -> suffixes.any(c.domains::contains) ||
+                (c.adultFilter && AdultIntent.serviceHost(host)) }
                 ?.let { return Verdict.Block(it.id, VerdictSource.DOMAIN) }
         }
         val address = normalizeForPrefix(url)
@@ -40,6 +41,10 @@ object LocalMatcher {
                 else prefix.isNotBlank() && address.startsWith(normalizeForPrefix(prefix))
             }
         }?.let { return Verdict.Block(it.id, VerdictSource.PREFIX) }
+        val adult = enabled.firstOrNull { it.adultFilter && it.appliesTo(host) }
+        if (adult != null && AdultIntent.searchTerms(url, host).any { term ->
+                AdultIntent.matches(term) || adult.hasKeyword(listOf(tokenize(term)))
+            }) return Verdict.Block(adult.id, VerdictSource.KEYWORD)
         return null
     }
 
@@ -47,12 +52,33 @@ object LocalMatcher {
         matchAddress(tab, categories)?.let { return it }
         val enabled = categories.filter { it.enabled }
         val host = tab.url?.let(::extractHost)
-        val texts = listOfNotNull(tab.title, tab.url).map(::tokenize)
-        enabled.filter { c -> c.onlyHosts.isEmpty() || (host != null && c.onlyHosts.any { host.isWithin(it) }) }.firstOrNull { c ->
-            c.keywords.map(::tokenize).filter { it.isNotEmpty() }.any { kw -> texts.any { it.containsPrefixSequence(kw) } }
+        val texts = listOfNotNull(tab.title, tab.url?.let { AdultIntent.withoutDraft(it, host) }).map(::tokenize)
+        enabled.filter { it.appliesTo(host) }.firstOrNull { c ->
+            (c.adultFilter && tab.title?.let(AdultIntent::matches) == true) || c.hasKeyword(texts)
         }?.let { return Verdict.Block(it.id, VerdictSource.KEYWORD) }
         return null
     }
+
+    private fun Category.appliesTo(host: String?) =
+        onlyHosts.isEmpty() || (host != null && onlyHosts.any { host.isWithin(it) })
+
+    /** Only adult protection applies while typing. A draft never enters the tab pipeline. */
+    fun browserInput(pkg: String, value: String, categories: List<Category>): Verdict.Block? {
+        val input = value.trim().take(8192)
+        val host = extractHost(input)
+        val url = input.takeIf { host != null || it.startsWith("tg://", ignoreCase = true) }
+        // A dotted query can look like a bare host. Never pass URL parameters as a title.
+        val query = input.takeIf { url == null || it.none { c -> c in "/?#@:" } }
+        val tab = TabSnapshot(pkg, url, query)
+        if (isAllowlisted(tab)) return null
+        return match(tab, categories.filter { it.adultFilter })
+    }
+
+    private fun Category.hasKeyword(texts: List<List<String>>) =
+        keywords.any { raw ->
+            val kw = tokenize(raw)
+            kw.isNotEmpty() && texts.any { it.containsPrefixSequence(kw) }
+        }
 
     /** Address without scheme and leading `www.`/`m.`, lowercased: `youtube.com/shorts/x`. */
     fun normalizeForPrefix(url: String): String =

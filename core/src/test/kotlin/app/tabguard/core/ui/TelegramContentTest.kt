@@ -40,6 +40,21 @@ class TelegramContentTest {
         assertNull(match(channel("NSFW"), rule.copy(onlyHosts = setOf("youtube.com"))))
     }
 
+    @Test fun intentOnlyOnConfirmedPublicSurfaces() {
+        val adult = rule.copy(adultFilter = true)
+        assertEquals(VerdictSource.KEYWORD, match(search("хент манга тгк"), adult))
+        assertEquals(VerdictSource.KEYWORD, match(channel("х е н т манга"), adult))
+        assertEquals(VerdictSource.KEYWORD, match(channel("Фото", name = "18+ Манга"), adult))
+        assertNotNull(match(channel("Ссылка https://storyengine.live/chat"), adult))
+        assertNull(match(channel("Ссылка https://t.me/share/url?url=test&text=хент+манга"), adult))
+        assertNull(match(channel("Ссылка tg://resolve?domain=user&text=хент+манга"), adult))
+        assertNull(match(channel("хент манга тгк", "в сети"), adult))
+        assertNull(match(channel("хент манга тгк", "999 участников"), adult))
+        assertNull(match(channel("хент манга тгк", "бот"), adult))
+        assertNull(match(search("манга", post("хент манга")), adult))
+        assertNull(match(frame(list(post("хент"), post("манга")), frame(label("Новости"), label("321 подписчик"))), adult))
+    }
+
     @Test fun neverTreatChatsAsChannels() {
         for (status in listOf("в сети", "бот", "100 участников", "online", "78 members", "123 monthly users")) {
             assertNull(TelegramContent.extract(channel("NSFW", status)))

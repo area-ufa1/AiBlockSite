@@ -18,6 +18,16 @@ object TabExtractor {
     private const val MAX_NODES = 3000
     private const val WEB_VIEW = "android.webkit.WebView"
 
+    /** Called only for the native focus, never an editable element inside a web page. */
+    fun searchInput(packageName: String, field: UiNode): String? {
+        if (!field.isFocused || field.className != "android.widget.EditText") return null
+        val id = field.viewId ?: return null
+        if (id != "com.yandex.browser:id/suggest_omnibox_query_edit" &&
+            URL_BAR_ID_SUFFIXES.none { id == packageName + it }) return null
+        if (!id.startsWith("$packageName:id/")) return null
+        return field.text?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
     fun extract(packageName: String, root: UiNode): TabSnapshot? {
         var urlBar: UiNode? = null
         var urlLikeEdit: UiNode? = null
