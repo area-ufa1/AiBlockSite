@@ -55,6 +55,24 @@ class BlockActionTest {
     }
 
     @Test
+    fun `search keyboard and screen close together count once without suppressing either exit`() = runBlocking {
+        val id = repo.observeWithCounts().first().first { it.bundledList == "adult" }.category.id
+        val tab = TabSnapshot("org.telegram.messenger", null, null, 7)
+        val block = Verdict.Block(id, VerdictSource.KEYWORD)
+        var now = 100L
+        val local = BlockAction(app, repo, clock = { now }, mainDispatcher = Dispatchers.Unconfined,
+            leaveScreen = { events += "back"; true })
+        local.perform(tab, block, search = true)
+        now += 400
+        local.perform(tab, block, search = true)
+        assertEquals(listOf("back", "back"), events)
+        assertEquals(1, db.events().count())
+        now += 2500
+        local.perform(tab, block, search = true)
+        assertEquals(2, db.events().count())
+    }
+
+    @Test
     fun `perform for deleted category does nothing`() = runBlocking {
         action.perform(TabSnapshot("b", "x.com", "t"), Verdict.Block(999, VerdictSource.CLAUDE))
         assertNull(shadowOf(app).nextStartedActivity)

@@ -66,7 +66,7 @@ class TabGuardAccessibilityService : AccessibilityService() {
             scope = scope,
             classifier = ClassifierChain({ null }),
             categories = c.repository::enabledCategories,
-            onBlock = action::perform,
+            onBlock = { tab, block -> action.perform(tab, block) },
         )
     }
 
@@ -103,12 +103,12 @@ class TabGuardAccessibilityService : AccessibilityService() {
         val repo = container.repository
         telegramCheck = scope.launch {
             val verdict = screen.match(repo.enabledCategories()) ?: return@launch
-            BlockAction(this@TabGuardAccessibilityService, repo) { current ->
-                val root = rootInActiveWindow ?: return@BlockAction false
+            blockAction?.perform(tab, verdict, search = screen.search) { current ->
+                val root = rootInActiveWindow ?: return@perform false
                 if (root.packageName?.toString() != current.packageName || root.windowId != current.windowId ||
-                    TelegramContent.extract(AccessibilityUiNode(root)) != screen) return@BlockAction false
+                    TelegramContent.extract(AccessibilityUiNode(root)) != screen) return@perform false
                 performGlobalAction(GLOBAL_ACTION_BACK) || performGlobalAction(GLOBAL_ACTION_HOME)
-            }.perform(tab, verdict)
+            }
         }
     }
 

@@ -18,12 +18,29 @@ class BlockAction(
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
     private val leaveScreen: (TabSnapshot) -> Boolean,
 ) {
-    suspend fun perform(tab: TabSnapshot, block: Verdict.Block) {
+    private var lastSearchWindow: Int? = null
+    private var lastSearchAt: Long? = null
+
+    suspend fun perform(
+        tab: TabSnapshot,
+        block: Verdict.Block,
+        search: Boolean = false,
+        exit: (TabSnapshot) -> Boolean = leaveScreen,
+    ) {
         val category = repository.get(block.categoryId)?.takeIf { it.enabled } ?: return
         withContext(mainDispatcher) {
-            if (!leaveScreen(tab)) return@withContext
+            if (!exit(tab)) return@withContext
+            val now = clock()
+            // Back may first dismiss the keyboard. Still leave search on the next event.
+            if (search) {
+                if (lastSearchWindow == tab.windowId && lastSearchAt?.let { now - it in 0L..1500L } == true) {
+                    return@withContext
+                }
+                lastSearchWindow = tab.windowId
+                lastSearchAt = now
+            }
             Toast.makeText(context, R.string.toast_blocked, Toast.LENGTH_SHORT).show()
-            repository.recordBlock(category.id, block.source, clock())
+            repository.recordBlock(category.id, block.source, now)
         }
     }
 }
