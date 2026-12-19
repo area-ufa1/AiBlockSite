@@ -23,6 +23,7 @@ import app.tabguard.core.model.TabSnapshot
 import app.tabguard.core.model.Verdict
 import app.tabguard.core.model.VerdictSource
 import app.tabguard.core.ui.YouTubeShorts
+import app.tabguard.core.ui.YouTubeSearch
 import app.tabguard.core.pipeline.TabPipeline
 import app.tabguard.core.ui.TabExtractor
 import app.tabguard.core.ui.TelegramContent
@@ -50,12 +51,24 @@ class TabGuardAccessibilityService : AccessibilityService() {
     private var youtubeCategoryId: StateFlow<Long?>? = null
     private var lastShortsBlockAt = 0L
     private var telegramCheck: Job? = null
+    private var youtubeGuard: YouTubeGuard? = null
 
     override fun onServiceConnected() {
         running = true
         startGuardForeground()
         val c = container
         browsers = queryBrowsers()
+        scope.launch(Dispatchers.Main.immediate) {
+            c.settings.searchOnly.collect { enabled ->
+                if (enabled && youtubeGuard == null) {
+                    youtubeGuard = YouTubeGuard(this@TabGuardAccessibilityService, browsers)
+                    rootInActiveWindow?.packageName?.toString()?.let { youtubeGuard?.event(it) }
+                } else if (!enabled) {
+                    youtubeGuard?.close()
+                    youtubeGuard = null
+                }
+            }
+        }
         lock = c.settings.lock.stateIn(scope, SharingStarted.Eagerly, LockState())
         val action = BlockAction(this, c.repository, leaveScreen = ::leaveBlockedScreen)
         blockAction = action
@@ -72,10 +85,11 @@ class TabGuardAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
+        youtubeGuard?.event(pkg)
         if (!TelegramProfile.isTelegram(pkg) && (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
                 event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED)) return
         if (pkg == YouTubeShorts.PACKAGE) {
-            guardYouTubeShorts()
+            if (youtubeGuard == null) guardYouTubeShorts()
             return
         }
         val p = pipeline ?: return
@@ -93,7 +107,11 @@ class TabGuardAccessibilityService : AccessibilityService() {
             val screen = TelegramContent.extract(node) ?: return
             checkTelegram(TabSnapshot(pkg, null, null, root.windowId), screen)
         } else {
-            TabExtractor.extract(pkg, node)?.let { p.submit(it.copy(windowId = root.windowId)) }
+            TabExtractor.extract(pkg, node)?.let {
+                if (youtubeGuard != null && it.url?.let(YouTubeSearch::web) == YouTubeSearch.Mode.SHORTS) {
+                    p.clearObservedAddress()
+                } else p.submit(it.copy(windowId = root.windowId))
+            }
         }
     }
 
@@ -182,6 +200,8 @@ class TabGuardAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         running = false
+        youtubeGuard?.close()
+        youtubeGuard = null
         scope.cancel()
         super.onDestroy()
     }

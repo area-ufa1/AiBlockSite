@@ -29,6 +29,7 @@ import app.tabguard.R
 @Composable
 fun CategoriesScreen(
     state: MainState,
+    onSearchOnly: (Boolean) -> Unit,
     onToggle: (Long, Boolean) -> Unit,
     onOpen: (Long) -> Unit,
     onAdd: () -> Unit,
@@ -47,6 +48,18 @@ fun CategoriesScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { setup() }
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("YouTube · Только поиск", style = MaterialTheme.typography.titleSmall)
+                            Text("Поиск и прямые ссылки на видео без лент и Shorts в приложении и браузере.",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = state.searchOnly, onCheckedChange = onSearchOnly)
+                    }
+                }
+            }
             item { Text(stringResource(R.string.categories_title), style = MaterialTheme.typography.titleMedium) }
             items(state.categories, key = { it.category.id }) { row ->
                 Card(Modifier.fillMaxWidth().clickable { onOpen(row.category.id) }) {

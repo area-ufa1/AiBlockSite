@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
             composable("categories") {
                 CategoriesScreen(
                     state = state,
+                    onSearchOnly = vm::setSearchOnly,
                     onToggle = vm::toggleCategory,
                     onOpen = { nav.navigate("edit/$it") },
                     onAdd = { nav.navigate("edit/-1") },

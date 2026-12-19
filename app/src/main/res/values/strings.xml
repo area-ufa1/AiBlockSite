@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Страж вкладок</string>
-    <string name="a11y_description">Локально проверяет адреса и заголовки в браузерах, текст каналов и общий поиск Telegram. При совпадении выходит с экрана.</string>
+    <string name="a11y_description">Локально проверяет адреса и заголовки в браузерах, текст каналов и общий поиск Telegram. При совпадении выходит с экрана. В режиме «Только поиск» скрывает ленты YouTube.</string>
     <string name="guard_channel">Защита включена</string>
     <string name="guard_title">Страж вкладок защищает</string>
     <string name="guard_text">Нажмите, чтобы открыть настройки</string>
