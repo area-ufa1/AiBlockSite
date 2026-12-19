@@ -14,6 +14,6 @@ fun tokenize(s: String): List<String> = normalize(s).split(NON_WORD).filter { it
 fun extractHost(url: String): String? {
     val rest = url.trim().replace(SCHEME, "")
     val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
-    val host = normalize(authority.substringAfterLast('@').substringBefore(':')).removePrefix("www.")
+    val host = normalize(authority.substringAfterLast('@').substringBefore(':')).trimEnd('.').removePrefix("www.")
     return host.takeIf { HOST.matches(it) }
 }

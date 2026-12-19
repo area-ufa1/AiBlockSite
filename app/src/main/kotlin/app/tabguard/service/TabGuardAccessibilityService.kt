@@ -6,10 +6,12 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import androidx.core.app.ServiceCompat
 import app.tabguard.R
@@ -51,6 +53,7 @@ class TabGuardAccessibilityService : AccessibilityService() {
     private var youtubeCategoryId: StateFlow<Long?>? = null
     private var lastShortsBlockAt = 0L
     private var telegramCheck: Job? = null
+    private var inputCheck: Job? = null
     private var youtubeGuard: YouTubeGuard? = null
 
     override fun onServiceConnected() {
@@ -86,7 +89,8 @@ class TabGuardAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
         youtubeGuard?.event(pkg)
-        if (!TelegramProfile.isTelegram(pkg) && (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+        val typing = event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        if (!TelegramProfile.isTelegram(pkg) && (typing && pkg !in browsers ||
                 event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED)) return
         if (pkg == YouTubeShorts.PACKAGE) {
             if (youtubeGuard == null) guardYouTubeShorts()
@@ -107,6 +111,13 @@ class TabGuardAccessibilityService : AccessibilityService() {
             val screen = TelegramContent.extract(node) ?: return
             checkTelegram(TabSnapshot(pkg, null, null, root.windowId), screen)
         } else {
+            val query = browserQuery(root, pkg)
+            if (query != null) {
+                p.clearObservedAddress()
+                checkBrowserInput(TabSnapshot(pkg, null, null, root.windowId), query.second)
+                return
+            }
+            if (typing) return
             TabExtractor.extract(pkg, node)?.let {
                 if (youtubeGuard != null && it.url?.let(YouTubeSearch::web) == YouTubeSearch.Mode.SHORTS) {
                     p.clearObservedAddress()
@@ -116,6 +127,39 @@ class TabGuardAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() = Unit
+
+    private fun browserQuery(root: AccessibilityNodeInfo, pkg: String): Pair<AccessibilityNodeInfo, String>? {
+        val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
+        if (field.packageName?.toString() != pkg || !field.isVisibleToUser || !field.isEditable ||
+            field.isPassword || root.windowId != field.windowId) return null
+        var parent = field.parent
+        repeat(40) {
+            val current = parent ?: return TabExtractor.searchInput(pkg, AccessibilityUiNode(field))?.let { field to it }
+            if (current.className?.toString() == "android.webkit.WebView") return null
+            parent = current.parent
+        }
+        return null
+    }
+
+    private fun checkBrowserInput(tab: TabSnapshot, query: String) {
+        inputCheck?.cancel()
+        inputCheck = scope.launch {
+            val verdict = LocalMatcher.browserInput(tab.packageName, query, container.repository.enabledCategories())
+                ?: return@launch
+            blockAction?.perform(tab, verdict, search = true) { current ->
+                val root = rootInActiveWindow ?: return@perform false
+                if (root.packageName?.toString() != current.packageName || root.windowId != current.windowId)
+                    return@perform false
+                val (field, text) = browserQuery(root, current.packageName) ?: return@perform false
+                if (text != query) return@perform false
+                val empty = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                }
+                val cleared = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, empty)
+                performGlobalAction(GLOBAL_ACTION_BACK) || cleared || performGlobalAction(GLOBAL_ACTION_HOME)
+            }
+        }
+    }
 
     private fun checkTelegram(tab: TabSnapshot, screen: TelegramContent.Screen) {
         val repo = container.repository
@@ -220,5 +264,5 @@ class TabGuardAccessibilityService : AccessibilityService() {
     private fun queryBrowsers(): Set<String> =
         packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("http://example.com")), PackageManager.MATCH_ALL)
             .map { it.activityInfo.packageName }
-            .toSet() - packageName
+            .toSet() + setOf("com.android.chrome", "com.yandex.browser") - packageName
 }

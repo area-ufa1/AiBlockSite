@@ -21,6 +21,8 @@ data class Category(
     val urlPrefixes: List<String> = emptyList(),
     /** If not empty, this category's words apply only on these hosts and their subdomains. */
     val onlyHosts: Set<String> = emptySet(),
+    /** Set only for the bundled adult rules, independently of the user-editable category name. */
+    val adultFilter: Boolean = false,
 )
 
 enum class VerdictSource { DOMAIN, PREFIX, KEYWORD, CLAUDE }

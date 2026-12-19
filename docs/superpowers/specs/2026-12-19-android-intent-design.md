@@ -1,0 +1,5 @@
+# Local Android search filtering
+
+On the user's Infinix, block adult intent in browser queries, decoded results URLs, channel text and the existing Telegram global search surface. Recognize shortened, obfuscated and mixed-script terms in combination with manga or related cues. Block the Story Engine AI chat service at storyengine.live, its subdomains and explicit service searches. Preserve ordinary manga including searches for Telegram channels, medical resources, existing categories, YouTube, pause and the established exclusions for private dialogs, groups, bots and drafts.
+
+Only named native browser omnibox fields count as editable search text. No website form scraping or password data, screenshots, network, query logging, storage, account changes, release or PC extension changes. Recheck window, package and live content before navigation. Accessibility can act only on exposed text and may lag behind very rapid submission. Purely visual content without identifiable context remains out of scope.

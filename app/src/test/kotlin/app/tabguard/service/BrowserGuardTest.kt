@@ -46,6 +46,16 @@ class BrowserGuardTest {
                 }
                 assertNull(checkPage("example.org", "Медицинский справочник и половое просвещение"))
                 assertEquals(VerdictSource.KEYWORD, checkPage("example.org", "Эротика"))
+                assertEquals(VerdictSource.KEYWORD, checkPage("google.com/search?q=хент+манга+тгк", "Google"))
+                assertEquals(VerdictSource.DOMAIN, checkPage("https://storyengine.live/chat", "Загрузка"))
+                assertNull(checkPage("google.com/search?q=манга+тгк", "Обычная манга"))
+                assertEquals(VerdictSource.KEYWORD, LocalMatcher.browserInput(pkg, "хент манга тгк", rules)?.source)
+                assertEquals(VerdictSource.DOMAIN, LocalMatcher.browserInput(pkg, "storyengine.live", rules)?.source)
+                assertNull(LocalMatcher.browserInput(pkg, "манга тгк", rules))
+                assertEquals(VerdictSource.KEYWORD, LocalMatcher.browserInput(pkg, "хент.манга.тгк", rules)?.source)
+                assertNull(LocalMatcher.browserInput(pkg, "манга глава 18 + 19", rules))
+                assertNull(LocalMatcher.browserInput(pkg, "https://t.me/user?text=порно", rules))
+                assertNull(LocalMatcher.browserInput(pkg, "половое просвещение", rules))
                 assertEquals(VerdictSource.DOMAIN, checkPage("https://$blocked/", "Test"))
             }
         } finally {

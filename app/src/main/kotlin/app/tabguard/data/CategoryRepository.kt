@@ -25,6 +25,7 @@ class CategoryRepository(private val db: AppDatabase, private val lists: Bundled
         val bundled = e.bundledList?.let(lists::domains).orEmpty()
         val builtInKeywords = e.bundledList?.let(lists::keywords).orEmpty()
         own.copy(
+            adultFilter = e.bundledList == "adult",
             domains = if (own.domains.isEmpty()) bundled else own.domains + bundled,
             keywords = (own.keywords + builtInKeywords).distinct(),
         )

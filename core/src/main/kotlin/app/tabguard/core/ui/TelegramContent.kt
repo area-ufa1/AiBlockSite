@@ -1,6 +1,8 @@
 package app.tabguard.core.ui
 
 import app.tabguard.core.match.LocalMatcher
+import app.tabguard.core.match.AdultIntent
+import app.tabguard.core.text.extractHost
 import app.tabguard.core.model.Category
 import app.tabguard.core.model.TabSnapshot
 import app.tabguard.core.model.Verdict
@@ -14,14 +16,15 @@ object TelegramContent {
     private const val COUNT = """\d[\d.,\s\u00a0\u202f]*[kmbкм]?\s*(?:подписчик(?:а|ов)?|subscribers?)"""
     private val subscribers = Regex(COUNT, RegexOption.IGNORE_CASE)
     private val channelResult = Regex(""",\s*@[a-z0-9_]{4,32},\s*$COUNT$""", RegexOption.IGNORE_CASE)
-    private val links = Regex("""(?i)(?<![\p{L}\d@._-])(?:https?://)?(?:[\p{L}\d-]+\.)+[\p{L}]{2,}(?:[/?#][^\s]*)?""")
+    private val links = Regex("""(?i)(?<![\p{L}\d@._-])(?:tg://\S+|(?:https?://)?(?:[\p{L}\d-]+\.)+[\p{L}]{2,}(?:[/?#][^\s]*)?)""")
     private val searchTabs = setOf("чаты", "chats")
     private val channelTabs = setOf("каналы", "channels")
 
     data class Screen(val search: Boolean, private val lines: List<String>) {
         fun match(categories: List<Category>): Verdict.Block? {
             for (line in lines) {
-                val tab = TabSnapshot("org.telegram.messenger", "https://t.me/", line)
+                val text = links.replace(line) { AdultIntent.withoutDraft(it.value, extractHost(it.value)) }
+                val tab = TabSnapshot("org.telegram.messenger", "https://t.me/", text)
                 LocalMatcher.match(tab, categories)?.let { return it }
                 for (link in links.findAll(line)) {
                     val address = link.value.trimEnd('.', ',', ')', ']', '!', ';')

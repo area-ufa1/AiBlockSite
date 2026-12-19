@@ -17,6 +17,21 @@ data class FakeNode(
 ) : UiNode
 
 class TabExtractorTest {
+    @Test fun onlyFocusedNativeBrowserFieldsAreQueries() {
+        val chrome = "com.android.chrome"
+        val yandex = "com.yandex.browser"
+        fun field(id: String) = FakeNode(viewId = id, className = "android.widget.EditText",
+            isFocused = true, text = "хент манга тгк")
+        val bar = field("$chrome:id/url_bar")
+        assertEquals(bar.text, TabExtractor.searchInput(chrome, bar))
+        assertEquals(bar.text, TabExtractor.searchInput(yandex, field("$yandex:id/suggest_omnibox_query_edit")))
+        assertNull(TabExtractor.searchInput(chrome, bar.copy(isFocused = false)))
+        assertNull(TabExtractor.searchInput(yandex, bar))
+        assertNull(TabExtractor.searchInput(chrome, field("$chrome:id/password")))
+        assertNull(TabExtractor.searchInput(chrome, field("url_bar")))
+        assertNull(TabExtractor.searchInput(chrome, FakeNode(className = "android.webkit.WebView", children = listOf(bar))))
+    }
+
     private fun webView(title: String?, desc: String? = null) =
         FakeNode(className = "android.webkit.WebView", text = title, contentDescription = desc)
 
