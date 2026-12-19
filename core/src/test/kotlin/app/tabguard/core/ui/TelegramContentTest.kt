@@ -1,0 +1,71 @@
+package app.tabguard.core.ui
+
+import app.tabguard.core.model.Category
+import app.tabguard.core.model.VerdictSource
+import org.junit.Assert.*
+import org.junit.Test
+
+class TelegramContentTest {
+    private data class Node(
+        override val className: String,
+        override val text: String? = null,
+        override val contentDescription: String? = null,
+        override val children: List<UiNode> = emptyList(),
+        override val isFocused: Boolean = false,
+    ) : UiNode { override val viewId: String? = null }
+
+    private val rule = Category(1, "adult", true, listOf("nsfw", "эротика"), setOf("blocked.invalid"))
+    private fun frame(vararg nodes: Node) = Node("android.widget.FrameLayout", children = nodes.toList())
+    private fun list(vararg rows: Node) = Node("androidx.recyclerview.widget.RecyclerView", children = rows.toList())
+    private fun label(value: String) = Node("android.widget.TextView", value)
+    private fun post(value: String) = Node("android.view.ViewGroup", value)
+    private fun channel(value: String, status: String = "8.9M подписчиков", name: String = "Новости") =
+        frame(list(post(value)), frame(label(name), label(status)))
+    private fun search(query: String, vararg results: Node) = frame(
+        list(*results),
+        list(Node("android.view.View", contentDescription = "Чаты"), Node("android.view.View", contentDescription = "Каналы")),
+        Node("android.widget.EditText", query, isFocused = true),
+    )
+
+    private fun match(node: Node, category: Category = rule) =
+        TelegramContent.extract(node)?.match(listOf(category))?.source
+
+    @Test fun channelTextTitleAndLinks() {
+        assertEquals(VerdictSource.KEYWORD, match(channel("Подпись: эротика")))
+        assertEquals(VerdictSource.KEYWORD, match(channel("news", "1,208 subscribers", "NSFW")))
+        assertEquals(VerdictSource.DOMAIN, match(channel("См. https://sub.blocked.invalid/post.")))
+        assertEquals(VerdictSource.DOMAIN, match(channel("Ссылка (blocked.invalid)")))
+        assertNull(match(channel("Медицинский справочник и половое просвещение")))
+        assertNull(match(channel("NSFW", "321 подписчик"), rule.copy(enabled = false)))
+        assertNull(match(channel("NSFW"), rule.copy(onlyHosts = setOf("youtube.com"))))
+    }
+
+    @Test fun neverTreatChatsAsChannels() {
+        for (status in listOf("в сети", "бот", "100 участников", "online", "78 members", "123 monthly users")) {
+            assertNull(TelegramContent.extract(channel("NSFW", status)))
+        }
+        assertNull(TelegramContent.extract(frame(list(post("100 подписчиков"), post("NSFW")))))
+        assertNull(TelegramContent.extract(frame(list(frame(label("Лента"), label("123 подписчика")), post("NSFW")))))
+        assertNull(TelegramContent.extract(frame(Node("android.widget.EditText", "NSFW", isFocused = true))))
+    }
+
+    @Test fun searchOnlyChecksTheGlobalQueryAndIdentifiableChannels() {
+        assertEquals(VerdictSource.KEYWORD, match(search("NSFW")))
+        assertNull(match(search("книги", post("NSFW"), post("Письмо от бота: 100 подписчиков"))))
+        assertNull(match(search("книги", post("NSFW, @somebot, 123 users"))))
+        val item = post("NSFW, @somechannel, 8 931 422 подписчика")
+        val global = frame(label("Глобальный поиск"))
+        assertNull(match(search("книги", item)))
+        assertNull(match(search("книги", global, frame(label("Сообщения")), item)))
+        assertEquals(VerdictSource.KEYWORD, match(search("книги", global, item)))
+        assertNull(match(search("книги", global, post("Компьютеры, @somebot, 20 users"))))
+    }
+
+    @Test fun changedPostAndSearchCannotReuseAPreviousDecision() {
+        val old = TelegramContent.extract(channel("NSFW"))!!
+        assertNotEquals(old, TelegramContent.extract(channel("новости")))
+        assertNotEquals(old, TelegramContent.extract(search("NSFW")))
+        assertNotEquals(old, TelegramContent.extract(channel("NSFW", "online")))
+        assertEquals(old, TelegramContent.extract(channel("NSFW")))
+    }
+}
