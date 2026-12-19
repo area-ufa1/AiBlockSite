@@ -5,6 +5,48 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class YouTubeSearchTest {
+    @Test fun endAndSwipeNeedPlayerSpecificEvidence() {
+        val end = setOf("touch_area", "video_title", "cancel_button", "play_button", "close_button")
+        assertEquals("cancel_button", YouTubeSearch.dismissId(end, 0, 608))
+        assertNull(YouTubeSearch.dismissId(setOf("cancel_button", "play_button"), 0, 608))
+        val drawer = setOf("engagement_close_button", "fullscreen_watch_next_chips", "related_endscreen_results")
+        assertEquals("engagement_close_button", YouTubeSearch.dismissId(drawer, 786, 1080))
+        assertNull(YouTubeSearch.dismissId(drawer, 24, 1080))
+        assertNull(YouTubeSearch.dismissId(setOf("engagement_close_button"), 786, 1080))
+    }
+
+    @Test fun doNotMaskPlaybackOrArbitraryTitles() {
+        for (label in listOf("Другие видео", "More videos", "Следующее видео", "Next video", "Рекомендуемое видео"))
+            assertTrue(YouTubeSearch.recommendation("", label))
+        for (label in listOf("Повторить", "Пауза", "Как делать другие видео", "Воспроизвести видео", "Настройки"))
+            assertFalse(YouTubeSearch.recommendation("", label))
+        assertTrue(YouTubeSearch.recommendation("player_control_next_button", ""))
+        assertTrue(YouTubeSearch.recommendation("ytp-ce-video", ""))
+        assertFalse(YouTubeSearch.recommendation("watch_while_time_bar_view_overlay", ""))
+    }
+
+    @Test fun twoPortraitTilesInSearchAreNotNormalRows() {
+        assertTrue(YouTubeSearch.portraitPair(1080, 539, 539, 918, 918))
+        assertFalse(YouTubeSearch.portraitPair(1080, 539, 539, 300, 300))
+        assertFalse(YouTubeSearch.portraitPair(1080, 920, 100, 915, 915))
+        assertFalse(YouTubeSearch.portraitPair(1080, 530, 530, 910, 140))
+    }
+
+    @Test fun shortsAreRecognizedDuringLoading() {
+        assertEquals(SHORTS, app("reel_recycler", "reel_player_page_container"))
+        assertEquals(SHORTS, app("reel_time_bar"))
+        assertEquals(SHORTS, YouTubeSearch.web("m.youtube.com/shorts?x=y"))
+        assertEquals(WATCH, YouTubeSearch.web("m.youtube.com/watch?v=shorts"))
+    }
+
+    @Test fun coverClippedEdgesOfAFullShortsGridOnly() {
+        assertTrue(YouTubeSearch.extendGrid(1080, 1944, 1080, 1844, 100))
+        assertTrue(YouTubeSearch.extendGrid(1080, 1944, 1080, 1744, 200))
+        assertFalse(YouTubeSearch.extendGrid(1080, 1944, 1080, 922, 200))
+        assertFalse(YouTubeSearch.extendGrid(1080, 1944, 538, 1700, 240))
+        assertFalse(YouTubeSearch.extendGrid(1080, 1944, 1080, 1520, 424))
+    }
+
     private fun app(vararg ids: String) = YouTubeSearch.native(ids.toSet())
 
     @Test fun appSeparatesQueriesFromSuggestionsAndInlinePlayback() {

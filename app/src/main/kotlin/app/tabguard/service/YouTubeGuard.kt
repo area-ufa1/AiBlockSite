@@ -29,17 +29,35 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
     private var lastExit = 0L
     private var owner: Pair<String, Int>? = null
     private var watchdog: Job? = null
+    private var watchingNativeVideo = false
     private var pending = false
 
     private data class Panel(val area: Rect, val kind: String, val button: String? = null)
     private var searchButton: Node? = null
-    private data class Screen(val mode: Mode, val panels: List<Panel>, val search: Node?)
+    private data class Screen(
+        val mode: Mode, val panels: List<Panel>, val search: Node? = null, val dismiss: String? = null,
+        val scroller: Node? = null, val replay: Node? = null,
+    )
+    private var scroller: Node? = null
+    private var replay: Node? = null
+    private val normalTimeout = runCatching { service.serviceInfo?.notificationTimeout }.getOrNull() ?: 300L
+    private var accelerated = false
+
+    private fun accelerate(on: Boolean) {
+        if (accelerated == on) return
+        runCatching {
+            val config = service.serviceInfo ?: return
+            config.notificationTimeout = if (on) 45L else normalTimeout
+            service.serviceInfo = config
+            accelerated = on
+        }
+    }
 
     private fun stillShorts(root: Node, pkg: String): Boolean {
         if (pkg != YouTubeShorts.PACKAGE) {
             return TabExtractor.extract(pkg, AccessibilityUiNode(root))?.url?.let(YouTubeSearch::web) == Mode.SHORTS
         }
-        return listOf("reel_progress_bar", "reel_watch_player", "reel_player_page_container", "reel_time_bar").any { id ->
+        return YouTubeSearch.shortsMarkers.any { id ->
             root.findAccessibilityNodeInfosByViewId("$pkg:id/$id").any { it.isVisibleToUser }
         }
     }
@@ -63,6 +81,7 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
                 }
                 val current = app to root.windowId
                 if (current != owner) clear()
+                if (app == YouTubeShorts.PACKAGE) accelerate(true)
                 val screen = withContext(Dispatchers.Default) {
                     runCatching { inspect(root, app) }.getOrNull()
                 }
@@ -75,7 +94,11 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
                     clear()
                 } else {
                     owner = current
+                    watchingNativeVideo = app == YouTubeShorts.PACKAGE && screen.mode == Mode.WATCH
+                    accelerate(true)
                     searchButton = screen.search
+                    scroller = screen.scroller
+                    replay = screen.replay
                     val imeTop = service.windows.firstOrNull {
                         it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD
                     }?.let { Rect().apply { it.getBoundsInScreen(this) }.top } ?: Int.MAX_VALUE
@@ -85,10 +108,10 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
                         clip.bottom = minOf(clip.bottom, imeTop)
                         if (clip.isEmpty || !clip.intersect(safe)) null else panel.copy(area = clip)
                     })
-                    if (panels.isNotEmpty() && watchdog?.isActive != true) {
+                    if ((watchingNativeVideo || panels.isNotEmpty()) && watchdog?.isActive != true) {
                         watchdog = scope.launch {
-                            while (panels.isNotEmpty()) {
-                                delay(600)
+                            while (watchingNativeVideo || panels.isNotEmpty()) {
+                                delay(if (watchingNativeVideo) 450 else 600)
                                 val active = service.rootInActiveWindow
                                 if (active?.windowId != current.second || active.packageName?.toString() != app) {
                                     clear()
@@ -99,13 +122,26 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
                                     clear()
                                     break
                                 }
+                                // End screens can replace the controls without a content-change event.
+                                if (watchingNativeVideo && refresh?.isActive != true &&
+                                    (panels.any { it.first.kind == "SUGGESTIONS" } ||
+                                        listOf("cancel_button", "engagement_close_button").any { key ->
+                                            active.findAccessibilityNodeInfosByViewId("$app:id/$key").any { it.isVisibleToUser }
+                                        })) event(app)
                             }
                         }
                     }
-                    if (screen.mode == Mode.SHORTS && !pending && SystemClock.uptimeMillis() - lastExit > 850 &&
-                        stillShorts(live, app)) {
-                        lastExit = SystemClock.uptimeMillis()
-                        service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                    if (screen.mode == Mode.SHORTS || screen.dismiss != null) {
+                        val fresh = service.rootInActiveWindow
+                        if (fresh?.windowId == current.second && fresh.packageName?.toString() == app) {
+                            if (screen.mode == Mode.SHORTS && SystemClock.uptimeMillis() - lastExit > 800 &&
+                                stillShorts(fresh, app)) {
+                                lastExit = SystemClock.uptimeMillis()
+                                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                            } else if (app == YouTubeShorts.PACKAGE && screen.dismiss != null) {
+                                dismissSuggestion(fresh, screen.dismiss)
+                            }
+                        }
                     }
                 }
                 if (pending) delay(45)
@@ -114,6 +150,23 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
     }
 
     private fun Node.rect() = Rect().also { getBoundsInScreen(it) }
+
+    /** Only the two confirmed native video overlays, never an arbitrary dialog or web page. */
+    private fun dismissSuggestion(root: Node, id: String) {
+        fun find(key: String) = root.findAccessibilityNodeInfosByViewId("${YouTubeShorts.PACKAGE}:id/$key")
+            .firstOrNull { it.isVisibleToUser && !it.rect().isEmpty }
+        val player = (find("watch_while_time_bar_view_overlay") ?: find("watch_player"))?.rect() ?: return
+        val target = find(id) ?: return
+        if (!target.isClickable || !player.contains(target.rect().centerX(), target.rect().centerY())) return
+        when (id) {
+            "cancel_button" -> if (find("video_title") == null || find("play_button") == null ||
+                find("touch_area") == null) return
+            "engagement_close_button" -> if ((find("related_endscreen_results")?.rect()?.height() ?: 0)
+                <= player.height() / 4) return
+            else -> return
+        }
+        target.performAction(Node.ACTION_CLICK)
+    }
 
     /** Edge-to-edge app roots include the system navigation buttons on XOS. */
     @Suppress("DEPRECATION")
@@ -148,6 +201,9 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
         var webInput: Rect? = null
         var nav: Rect? = null
         var search: Node? = null
+        var results: Node? = null
+        var restart: Node? = null
+        val cards = mutableListOf<Rect>()
         val shelves = mutableListOf<Rect>()
         while (queue.isNotEmpty() && visited++ < 300) {
             val node = queue.removeFirst()
@@ -155,12 +211,24 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
             val type = node.className?.toString()?.substringAfterLast('.')
             val box = node.rect()
             if (node.isVisibleToUser && !box.isEmpty) {
+                if (!web && id in YouTubeSearch.shortsMarkers) {
+                    return Screen(Mode.SHORTS, listOf(Panel(root.rect(), "SHORTS", "Назад")))
+                }
                 if (id != null) nodes.putIfAbsent(id, box)
                 if (web && type == "WebView") webView = box
+                if (web && type == "WebView" && route == Mode.SHORTS) {
+                    return Screen(Mode.SHORTS, listOf(Panel(box, "SHORTS", "Назад")))
+                }
+                if ((!web && id == "results") || (web && type == "WebView")) results = node
                 if (web && type == "SearchView") webInput = box
                 if (web && node.isFocused && node.isEditable && id != null &&
                     TabExtractor.URL_BAR_ID_SUFFIXES.any { node.viewIdResourceName?.endsWith(it) == true }) return null
                 val label = (node.contentDescription ?: node.text)?.toString()?.trim()
+                if (YouTubeSearch.recommendation(id, label) ||
+                    (node.isClickable && label?.startsWith("Suggested: ", true) == true) ||
+                    (node.isClickable && label?.startsWith("Рекомендуем: ", true) == true)) cards.add(box)
+                if (web && type == "Button" && label in replayLabels &&
+                    nodes["movie_player"]?.contains(box) == true) restart = node
                 if (label in searchLabels && type != "EditText" && search == null) search = node
                 if (label == "Shorts") {
                     val row = node.parent?.rect()
@@ -169,6 +237,26 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
                     } else if (type != "Button") {
                         shelves.add(box)
                     }
+                }
+                if (id == "reel_item_thumbnail" || id == "shorts-thumbnail" ||
+                    (node.isClickable && (label?.startsWith("Shorts, ") == true ||
+                        label?.startsWith("Shorts: ") == true))) shelves.add(box)
+                val viewport = results?.rect()
+                if (web && route == Mode.RESULTS && node.isClickable && viewport != null &&
+                    box.width() in viewport.width() / 4..viewport.width() * 3 / 5 &&
+                    box.height() > box.width() * 13 / 10) shelves.add(box)
+                if (node.childCount == 2 && box.width() > root.rect().width() * 0.80 && viewport != null) {
+                    val left = node.getChild(0)?.rect()
+                    val right = node.getChild(1)?.rect()
+                    // The accessibility tree clips a partial row at both ends of the scrolling list.
+                    val clippedPair = !web && (box.bottom == viewport.bottom || box.top == viewport.top) &&
+                        left != null && right != null && left.width() in box.width() * 47 / 100..box.width() / 2 &&
+                        kotlin.math.abs(left.width() - right.width()) <= density && left.height() == right.height() &&
+                        node.getChild(0)?.childCount == 0 && node.getChild(1)?.childCount == 0
+                    if (left != null && right != null && left.right <= right.left &&
+                        kotlin.math.abs(left.top - right.top) <= density * 3 &&
+                        (clippedPair || YouTubeSearch.portraitPair(box.width(), left.width(), right.width(), left.height(), right.height())))
+                        shelves.add(box)
                 }
             }
             if (id == "watch_list" || id == "results_recycler_view" || id == "inline_player_container") continue
@@ -182,6 +270,7 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
             else -> route ?: return null
         }
         val masks = mutableListOf<Panel>()
+        var dismiss: String? = null
         fun mask(box: Rect, kind: String, button: String? = null) {
             val clipped = Rect(box)
             if (clipped.intersect(area)) masks.add(Panel(clipped, kind, button))
@@ -192,15 +281,45 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
             Mode.RESULTS -> {
                 val bar = nodes["bottom_bar_container"] ?: nav
                 if (bar != null) below(bar.top)
-                shelves.forEach { mask(it, "SHELF") }
+                val viewport = results?.rect() ?: Rect(area)
+                if (bar != null) viewport.bottom = minOf(viewport.bottom, bar.top)
+                val covered = shelves.mapNotNull {
+                    val r = Rect(it)
+                    if (r.intersect(viewport)) r else null
+                }.sortedBy { it.top }
+                val rows = mutableListOf<Rect>()
+                for (r in covered) {
+                    val prev = rows.lastOrNull()
+                    if (prev != null && r.top <= prev.bottom + density * 3 && prev.left <= r.right && r.left <= prev.right)
+                        prev.union(r)
+                    else rows.add(r)
+                }
+                for (row in rows) {
+                    fun clipped(gap: Int) = YouTubeSearch.extendGrid(viewport.width(), viewport.height(),
+                        row.width(), row.height(), gap)
+                    if (clipped(row.top - viewport.top)) row.top = viewport.top
+                    if (clipped(viewport.bottom - row.bottom)) row.bottom = viewport.bottom
+                    mask(row, "SHELF", if (row.height() > area.height() / 3 &&
+                        results?.isScrollable == true) "Дальше" else null)
+                }
             }
             Mode.WATCH -> {
                 val player = if (web) nodes["movie_player"] ?: nodes["player-container-id"] ?: nodes["player"]
                     else nodes["watch_player"] ?: nodes["watch_while_time_bar_view_overlay"]
                 if (player != null && player.width() >= area.width() * 0.75) {
                     below(player.bottom, "Назад")
-                    for (key in listOf("player_control_next_button_touch_area", "autonav_toggle")) {
-                        nodes[key]?.let { mask(it, "CONTROL") }
+                    if (!web) dismiss = YouTubeSearch.dismissId(nodes.keys,
+                        nodes["related_endscreen_results"]?.height() ?: 0, player.height())
+                    if (dismiss != null || restart != null) {
+                        mask(player, "SUGGESTIONS", if (restart != null) "Повторить" else "Назад")
+                    } else {
+                        val controls = mutableListOf<Rect>()
+                        for (card in cards.sortedByDescending { it.width() * it.height() }) {
+                            val clipped = Rect(card)
+                            if (clipped.intersect(player) && controls.none { it.contains(clipped) })
+                                controls.add(clipped)
+                        }
+                        controls.take(10).forEach { mask(it, "CONTROL") }
                     }
                 } else {
                     below(area.top, "Назад")
@@ -213,7 +332,8 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
             }
             Mode.SHORTS -> below(area.top, "Назад")
         }
-        return Screen(mode, masks, search.takeIf { mode == Mode.BROWSE })
+        return Screen(mode, masks, search.takeIf { mode == Mode.BROWSE }, dismiss,
+            results.takeIf { mode == Mode.RESULTS }, restart.takeIf { mode == Mode.WATCH })
     }
 
     private fun clicked(panel: Panel) {
@@ -222,6 +342,20 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
         if (owner != (pkg to root.windowId)) return
         if (pkg in browsers && TabExtractor.extract(pkg, AccessibilityUiNode(root))?.url?.let(YouTubeSearch::web) == null)
             return
+        if (panel.button == "Дальше") {
+            val list = scroller ?: return
+            if (list.refresh() && list.windowId == root.windowId && list.isVisibleToUser)
+                list.performAction(Node.ACTION_SCROLL_FORWARD)
+            return
+        }
+        if (panel.button == "Повторить") {
+            val button = replay ?: return
+            if (button.refresh() && button.windowId == root.windowId && button.isVisibleToUser &&
+                panel.area.contains(button.rect()) &&
+                (button.contentDescription ?: button.text)?.toString()?.trim() in replayLabels)
+                button.performAction(Node.ACTION_CLICK)
+            return
+        }
         if (panel.button == "Открыть поиск") {
             val target = searchButton ?: return
             if (target.refresh() && target.windowId == root.windowId && target.isVisibleToUser &&
@@ -301,8 +435,12 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
     }
 
     private fun clear() {
+        accelerate(false)
         owner = null
+        watchingNativeVideo = false
         searchButton = null
+        scroller = null
+        replay = null
         watchdog?.cancel()
         watchdog = null
         removePanels()
@@ -314,6 +452,7 @@ internal class YouTubeGuard(private val service: AccessibilityService, private v
     }
 
     private companion object {
+        val replayLabels = setOf("Посмотреть ещё раз", "Watch again", "Replay")
         val searchLabels = setOf("Поиск", "Поиск на YouTube", "Search", "Search YouTube")
     }
 }

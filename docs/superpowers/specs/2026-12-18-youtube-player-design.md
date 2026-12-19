@@ -1,0 +1,3 @@
+# Strengthen search-only playback
+
+Keep the official YouTube app and mobile Chrome. Suppress identifiable overlays on pause, end cards, Next, More videos and expanded related-video drawers. Preserve normal play, captions, full screen, seek, replay, input, Android navigation and the existing lock. Cover Shorts entry points in results including the two-column portrait rows seen on X6837. Give large blocked rows a way to scroll. Recognize direct Shorts early and leave without waiting for content changes to settle. No global mute or account changes. Accessibility events are reactive. Direct links can still start briefly, and cards embedded in the video or missing from the accessibility tree cannot be removed reliably.
