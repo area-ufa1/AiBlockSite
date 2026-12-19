@@ -2,7 +2,7 @@ package app.tabguard.service
 
 import android.app.Application
 import android.content.ClipboardManager
-import android.content.Intent
+import android.content.ClipData
 import androidx.test.core.app.ApplicationProvider
 import app.tabguard.core.model.TabSnapshot
 import app.tabguard.core.model.Verdict
@@ -42,16 +42,15 @@ class BlockActionTest {
     fun tearDown() = db.close()
 
     @Test
-    fun `perform records event, copies prompt, opens claude url`() = runBlocking {
+    fun `perform records event locally and leaves clipboard untouched`() = runBlocking {
         val id = repo.observeWithCounts().first().first { it.bundledList == "adult" }.category.id
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText("prior", "keep"))
         action.perform(TabSnapshot("b", "x.com", "Горячее видео"), Verdict.Block(id, VerdictSource.KEYWORD))
 
-        val started = shadowOf(app).nextStartedActivity
-        assertEquals(Intent.ACTION_VIEW, started.action)
-        assertTrue(started.dataString!!.startsWith("https://claude.ai/new?q="))
-        assertTrue(started.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
-        val clip = app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
-        assertTrue(clip.contains("«Порно»") && clip.contains("Горячее видео"))
+        assertEquals("keep", clipboard.primaryClip!!.getItemAt(0).text.toString())
+        assertNull(shadowOf(app).nextStartedActivity)
+        assertEquals("Контент заблокирован", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
         assertEquals(1, repo.observeWithCounts().first().first { it.bundledList == "adult" }.blockCount)
     }
 
@@ -63,11 +62,20 @@ class BlockActionTest {
     }
 
     @Test
-    fun `perform presses back before opening claude`() = runBlocking {
+    fun `perform presses back without an external intent`() = runBlocking {
         val id = repo.observeWithCounts().first().first { it.bundledList == "adult" }.category.id
         action.perform(TabSnapshot("b", "x.com", "t"), Verdict.Block(id, VerdictSource.DOMAIN))
         assertEquals(listOf("back"), events)
-        assertTrue(shadowOf(app).nextStartedActivity != null)
+        assertNull(shadowOf(app).nextStartedActivity)
+    }
+
+    @Test
+    fun `disabled category cannot trigger a delayed exit`() = runBlocking {
+        val id = repo.observeWithCounts().first().first { it.bundledList == "adult" }.category.id
+        repo.setEnabled(id, false)
+        action.perform(TabSnapshot("b", "x.com", "t"), Verdict.Block(id, VerdictSource.KEYWORD))
+        assertTrue(events.isEmpty())
+        assertEquals(0, db.events().count())
     }
 
     @Test

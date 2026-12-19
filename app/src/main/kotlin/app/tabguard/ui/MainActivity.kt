@@ -13,17 +13,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.produceState
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,10 +30,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.compose.ui.unit.dp
-import app.tabguard.R
 import app.tabguard.container
 import app.tabguard.service.TabGuardAccessibilityService
-import app.tabguard.core.support.SupportPrompt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -99,20 +93,10 @@ class MainActivity : ComponentActivity() {
                 onStart = vm::startCountdown,
                 onCancel = vm::cancelCountdown,
                 onPin = vm::submitPin,
-                onTalk = { openUrl(SupportPrompt.claudeUrl(getString(R.string.unlock_want_prompt))) },
                 onClose = vm::dismissUnlock,
             )
         }
         val nav = rememberNavController()
-        var showInstructions by rememberSaveable { mutableStateOf(false) }
-        if (showInstructions) {
-            AlertDialog(
-                onDismissRequest = { showInstructions = false },
-                title = { Text(stringResource(R.string.setup_instructions)) },
-                text = { Text(stringResource(R.string.setup_instructions_text)) },
-                confirmButton = { TextButton(onClick = { showInstructions = false }) { Text(stringResource(R.string.ok)) } },
-            )
-        }
         NavHost(nav, startDestination = "categories") {
             composable("categories") {
                 CategoriesScreen(
@@ -128,9 +112,6 @@ class MainActivity : ComponentActivity() {
                             onEnableService = {
                                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             },
-                            onClaudeToggle = vm::setClaudeEnabled,
-                            onTestClaude = vm::testClaude,
-                            onOpenInstructions = { showInstructions = true },
                         )
                         }
                     },

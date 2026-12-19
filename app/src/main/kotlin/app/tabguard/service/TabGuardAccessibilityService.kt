@@ -36,7 +36,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** Watches the active tab of any browser and redirects to claude.ai when it matches a category. */
+/** Filters supported screens on device. */
 class TabGuardAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var pipeline: TabPipeline? = null
@@ -54,7 +54,6 @@ class TabGuardAccessibilityService : AccessibilityService() {
         val c = container
         browsers = queryBrowsers()
         lock = c.settings.lock.stateIn(scope, SharingStarted.Eagerly, LockState())
-        val claudeEnabled = c.settings.claudeEnabled.stateIn(scope, SharingStarted.Eagerly, false)
         val action = BlockAction(this, c.repository, leaveScreen = ::leaveBlockedScreen)
         blockAction = action
         youtubeCategoryId = c.repository.observeWithCounts()
@@ -62,10 +61,9 @@ class TabGuardAccessibilityService : AccessibilityService() {
             .stateIn(scope, SharingStarted.Eagerly, null)
         pipeline = TabPipeline(
             scope = scope,
-            classifier = ClassifierChain({ if (claudeEnabled.value) c.termux else null }),
+            classifier = ClassifierChain({ null }),
             categories = c.repository::enabledCategories,
             onBlock = action::perform,
-            onUnknown = { reason -> scope.launch { c.settings.setLastClaudeError(reason) } },
         )
     }
 
@@ -117,7 +115,7 @@ class TabGuardAccessibilityService : AccessibilityService() {
         return left
     }
 
-    /** Shorts in the YouTube app, while «YouTube: развлечения» is on: Back and Claude, like Shorts in a browser. */
+    /** Shorts in the YouTube app, while «YouTube: развлечения» is on: leave the player. */
     private fun guardYouTubeShorts() {
         val categoryId = youtubeCategoryId?.value ?: return
         val action = blockAction ?: return
