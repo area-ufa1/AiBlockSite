@@ -15,6 +15,13 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
 class SettingsStore(private val context: Context) {
+    private val searchOnlyKey = booleanPreferencesKey("youtube_search_only")
+    val searchOnly: Flow<Boolean> = context.dataStore.data.map { it[searchOnlyKey] ?: true }
+
+    suspend fun setSearchOnly(enabled: Boolean) {
+        context.dataStore.edit { it[searchOnlyKey] = enabled }
+    }
+
     private val claudeEnabledKey = booleanPreferencesKey("claude_enabled")
     private val lastClaudeErrorKey = stringPreferencesKey("last_claude_error")
 

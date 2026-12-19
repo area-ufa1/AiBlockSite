@@ -29,6 +29,7 @@ enum class ServiceStatus {
 }
 
 data class MainState(
+    val searchOnly: Boolean = true,
     val categories: List<CategoryWithCount> = emptyList(),
     val serviceStatus: ServiceStatus = ServiceStatus.OFF,
     val termuxInstalled: Boolean = false,
@@ -63,16 +64,17 @@ class MainViewModel(
 
     val state: StateFlow<MainState> = combine(
         repo.observeWithCounts(),
-        settings.claudeEnabled,
+        combine(settings.claudeEnabled, settings.searchOnly, ::Pair),
         settings.lastClaudeError,
         combine(serviceStatus, termuxInstalled, ::Pair),
         combine(testStatus, lockFlow, unlockRequested, pinError) { a, b, c, d -> listOf(a, b, c, d) },
-    ) { categories, claudeEnabled, lastError, (service, installed), rest ->
+    ) { categories, (claudeEnabled, searchOnly), lastError, (service, installed), rest ->
         @Suppress("UNCHECKED_CAST")
         val lockAt = rest[1] as Pair<LockState, Long>
         val (lock, t) = lockAt
         val open = Lock.isUnlocked(lock, t)
         MainState(
+            searchOnly = searchOnly,
             categories = categories,
             serviceStatus = service,
             termuxInstalled = installed,
@@ -105,6 +107,9 @@ class MainViewModel(
             }
         }
     }
+
+    fun setSearchOnly(enabled: Boolean) =
+        guarded(weakens = { !enabled }) { settings.setSearchOnly(enabled) }
 
     fun requestUnlock() {
         unlockRequested.value = true

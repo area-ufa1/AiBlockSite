@@ -1,21 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Страж вкладок</string>
-    <string name="a11y_description">Читает адрес и заголовок активной вкладки браузера и, если страница попадает под включённую категорию, открывает Claude с поддерживающим промптом. Заголовки никуда не отправляются, кроме Claude в Termux, и только если проверка через Claude включена.</string>
+    <string name="a11y_description">Локально проверяет адреса и заголовки в браузерах, текст каналов и общий поиск Telegram. При совпадении выходит с экрана. В режиме «Только поиск» скрывает ленты YouTube.</string>
     <string name="guard_channel">Защита включена</string>
     <string name="guard_title">Страж вкладок защищает</string>
     <string name="guard_text">Нажмите, чтобы открыть настройки</string>
-    <string name="toast_redirect">Страж вкладок: открываю Claude, промпт в буфере</string>
+    <string name="toast_blocked">Контент заблокирован</string>
 
     <string name="setup_service_on">Защита работает</string>
     <string name="setup_service_off">Служба доступности выключена — защита не работает</string>
     <string name="setup_service_stuck">Служба включена в настройках, но не запущена — выключите её и включите снова</string>
     <string name="setup_enable">Включить</string>
-    <string name="setup_claude">Проверять через Claude (Termux)</string>
-    <string name="setup_claude_hint">Если слова и домены ничего не нашли, заголовок проверяет claude -p в Termux под вашей подпиской.</string>
-    <string name="setup_termux_missing">Termux не установлен</string>
-    <string name="setup_test">Проверить связь</string>
-    <string name="setup_instructions">Как настроить Termux</string>
+    <string name="local_filter_hint">Проверка на устройстве. Фильтр учитывает адреса и заголовки в браузерах, текст каналов и общий поиск Telegram. Изображения и видео без подписей не распознаются.</string>
 
     <string name="categories_title">Категории</string>
     <string name="category_blocked">Заблокировано: %1$d</string>
@@ -33,14 +29,6 @@
     <string name="edit_cancel">Отмена</string>
     <string name="back">Назад</string>
     <string name="ok">Понятно</string>
-    <string name="setup_instructions_text">1. Установите Termux с F-Droid (не из Play Store).
-2. В Termux: pkg upgrade -y, затем pkg install -y proot-distro и proot-distro install ubuntu.
-3. proot-distro login ubuntu, затем apt update, apt install -y curl и curl -fsSL https://claude.ai/install.sh | bash.
-4. Запустите ~/.local/bin/claude, войдите под своей подпиской, затем /exit и exit.
-5. Создайте ~/.tabguard/classify.sh из termux/classify.sh в репозитории и выполните chmod +x.
-6. Добавьте allow-external-apps=true в ~/.termux/termux.properties и выполните termux-reload-settings.
-7. В настройках Android выдайте «Стражу вкладок» разрешение «Run commands in Termux environment».
-8. Нажмите «Проверить связь».</string>
     <string name="lock_title">Защита от отключения</string>
     <string name="lock_not_set">Защита от отключения не настроена</string>
     <string name="lock_pause">Защита: пауза %1$d мин</string>
@@ -54,15 +42,13 @@
     <string name="unlock_phrase_hint">Чтобы начать паузу, напишите вручную: «%1$s»</string>
     <string name="unlock_start">Начать паузу</string>
     <string name="unlock_cancel">Отменить паузу</string>
-    <string name="unlock_talk">Поговорить с Claude</string>
     <string name="unlock_partner_text">Изменение подтверждает напарник: попросите его ввести PIN.</string>
     <string name="unlock_pin">PIN</string>
     <string name="unlock_confirm">Подтвердить</string>
     <string name="unlock_close">Закрыть</string>
-    <string name="unlock_want_prompt">Мне хочется отключить защиту, которую я сам себе поставил от нежелательных сайтов и бесконечной ленты. Пожалуйста, мягко и без осуждения помоги разобраться, что со мной сейчас происходит, и справиться с этим желанием: предложи пару конкретных действий на ближайшие 10 минут.</string>
     <string name="setup_title">Настройка «Стража вкладок»</string>
     <string name="setup_what">1. Что блокировать</string>
-    <string name="setup_porn">Порно — сайты для взрослых и поиск по откровенным словам</string>
+    <string name="setup_porn">Порно и эротика в браузерах, каналах и поиске Telegram</string>
     <string name="setup_youtube">YouTube: развлечения — Shorts и развлекательные видео в браузере. Учебные видео открываются.</string>
     <string name="setup_protection">2. Защита от отключения</string>
     <string name="setup_protection_hint">Добавлять и включать можно всегда. Выключать категории, убирать слова и отключать службу в настройках телефона — только так:</string>

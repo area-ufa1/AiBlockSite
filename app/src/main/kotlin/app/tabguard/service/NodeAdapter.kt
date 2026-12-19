@@ -11,6 +11,8 @@ class AccessibilityUiNode(private val node: AccessibilityNodeInfo) : UiNode {
     override val contentDescription: String? get() = node.contentDescription?.toString()
     override val isFocused: Boolean get() = node.isFocused
     override val children: List<UiNode> by lazy {
-        (0 until node.childCount).mapNotNull { i -> node.getChild(i)?.let(::AccessibilityUiNode) }
+        (0 until node.childCount).mapNotNull { i ->
+            node.getChild(i)?.takeIf { it.isVisibleToUser }?.let(::AccessibilityUiNode)
+        }
     }
 }

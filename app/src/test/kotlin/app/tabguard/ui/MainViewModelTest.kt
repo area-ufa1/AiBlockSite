@@ -59,6 +59,24 @@ class MainViewModelTest {
     }
 
     @Test
+    fun searchOnlyUsesExistingDelay() {
+        runBlocking {
+            settings.setSearchOnly(true)
+            settings.saveLock(LockState(mode = LockMode.PAUSE, pauseMinutes = 20))
+        }
+        val vm = vm()
+        vm.await { it.searchOnly && !it.lockOpen }
+        vm.setSearchOnly(false)
+        vm.await { it.unlockRequested }
+        assertTrue(runBlocking { settings.searchOnly.first() })
+        runBlocking { settings.saveLock(LockState()) }
+        vm.setSearchOnly(false)
+        vm.await { !it.searchOnly }
+        vm.setSearchOnly(true)
+        vm.await { it.searchOnly }
+    }
+
+    @Test
     fun `state exposes categories with counts`() {
         val s = vm().await { it.categories.isNotEmpty() }
         assertEquals("Порно", s.categories.first { it.bundledList == "adult" }.category.name)

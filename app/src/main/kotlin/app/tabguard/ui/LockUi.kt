@@ -84,7 +84,6 @@ fun UnlockDialog(
     onStart: () -> Unit,
     onCancel: () -> Unit,
     onPin: (String) -> Unit,
-    onTalk: () -> Unit,
     onClose: () -> Unit,
 ) {
     var pin by rememberSaveable { mutableStateOf("") }
@@ -117,7 +116,6 @@ fun UnlockDialog(
                             OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.unlock_cancel)) }
                         }
                     }
-                    TextButton(onClick = onTalk) { Text(stringResource(R.string.unlock_talk)) }
                 } else {
                     Text(stringResource(R.string.unlock_partner_text))
                     OutlinedTextField(
