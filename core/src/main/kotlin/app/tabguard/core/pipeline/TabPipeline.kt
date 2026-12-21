@@ -25,13 +25,14 @@ class TabPipeline(
     private val onUnknown: (String) -> Unit = {},
     private val debounceMs: Long = 500,
     private val now: () -> Long = System::currentTimeMillis,
+    private val extraAddressCheck: suspend (TabSnapshot, List<Category>) -> Verdict.Block? = { _, _ -> null },
 ) {
     private val lock = Any()
     private var pending: Job? = null
     private var addressCheck: Job? = null
-    private var observedAddress: Triple<String, Int?, String?>? = null
+    private var observedAddress: AddressKey? = null
     private var lastHandled: TabSnapshot? = null
-    private var lastBlockAddress: Triple<String, Int?, String?>? = null
+    private var lastBlockAddress: AddressKey? = null
     private var lastBlockAt = 0L
 
     fun clearObservedAddress() {
@@ -74,7 +75,9 @@ class TabPipeline(
     private suspend fun checkAddress(tab: TabSnapshot) {
         try {
             if (LocalMatcher.isAllowlisted(tab)) return
-            LocalMatcher.matchAddress(tab, categories())?.let { block(tab, it) }
+            val rules = categories()
+            val decision = LocalMatcher.matchAddress(tab, rules) ?: extraAddressCheck(tab, rules)
+            if (decision != null) block(tab, decision)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -109,7 +112,8 @@ class TabPipeline(
     private fun inCooldown(tab: TabSnapshot) =
         tab.addressKey == lastBlockAddress && now() - lastBlockAt < BLOCK_COOLDOWN_MS
 
-    private val TabSnapshot.addressKey get() = Triple(packageName, windowId, url)
+    private data class AddressKey(val pkg: String, val window: Int?, val url: String?, val trusted: Boolean)
+    private val TabSnapshot.addressKey get() = AddressKey(packageName, windowId, url, trustedAddress)
 
     private fun reportError(e: Exception) = onUnknown("error: ${e.message ?: e.javaClass.simpleName}")
 

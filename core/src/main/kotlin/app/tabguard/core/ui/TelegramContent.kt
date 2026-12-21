@@ -2,6 +2,7 @@ package app.tabguard.core.ui
 
 import app.tabguard.core.match.LocalMatcher
 import app.tabguard.core.match.AdultIntent
+import app.tabguard.core.match.NeuralFilter
 import app.tabguard.core.text.extractHost
 import app.tabguard.core.model.Category
 import app.tabguard.core.model.TabSnapshot
@@ -21,7 +22,7 @@ object TelegramContent {
     private val channelTabs = setOf("каналы", "channels")
 
     data class Screen(val search: Boolean, private val lines: List<String>) {
-        fun match(categories: List<Category>): Verdict.Block? {
+        fun match(categories: List<Category>, neural: NeuralFilter? = null): Verdict.Block? {
             for (line in lines) {
                 val text = links.replace(line) { AdultIntent.withoutDraft(it.value, extractHost(it.value)) }
                 val tab = TabSnapshot("org.telegram.messenger", "https://t.me/", text)
@@ -31,7 +32,11 @@ object TelegramContent {
                     LocalMatcher.matchAddress(tab.copy(url = address, title = null), categories)?.let { return it }
                 }
             }
-            return null
+            val candidates = lines.asSequence().mapIndexed { index, line ->
+                val content = if (search && index > 0) channelResult.replace(line, "") else line
+                links.replace(content, " ").trim()
+            }
+            return neural?.telegram(candidates, categories)
         }
 
         override fun toString() = "Telegram screen (search=$search)"
@@ -74,7 +79,7 @@ object TelegramContent {
         if (queue.isNotEmpty()) return null
         val query = input
         if (query != null) {
-            if (header != null || lists.size > 2) return null
+            if (possibleHeaders != 0 || lists.size > 2) return null
             val tabs = lists.singleOrNull { list ->
                 val names = list.children.filter { it.className == "android.view.View" }.map { it.value().lowercase() }
                 names.any(searchTabs::contains) && names.any(channelTabs::contains)
@@ -110,7 +115,9 @@ object TelegramContent {
         if (possibleHeaders != 1 || ancestors(channel).take(2).none { it === parents[feed] }) return null
         val name = channel.children.first { it.className == LABEL }.value()
         val posts = feed.children.asSequence()
-            .filter { it.className == ROW }.take(32).map { it.value().take(4096) }
+            .filter { it.className == ROW || it.className == "org.telegram.ui.Cells.AboutLinkCell" ||
+                it.className == "org.telegram.ui.Cells.ChatMessageCell" }
+            .take(32).map { it.value().take(4096) }
             .filter { it.isNotBlank() }.toList()
         val address = TelegramProfile.address(feed)
         return Screen(false, listOfNotNull(name.take(256), address) + posts)

@@ -6,6 +6,7 @@ data class TabSnapshot(
     val url: String?,
     val title: String?,
     val windowId: Int? = null,
+    val trustedAddress: Boolean = true,
 )
 
 /** Identity of a page for de-duplication and caching. */
@@ -25,7 +26,7 @@ data class Category(
     val adultFilter: Boolean = false,
 )
 
-enum class VerdictSource { DOMAIN, PREFIX, KEYWORD, CLAUDE }
+enum class VerdictSource { DOMAIN, PREFIX, KEYWORD, CLAUDE, NEURAL }
 
 sealed interface Verdict {
     data class Block(val categoryId: Long, val source: VerdictSource) : Verdict

@@ -51,7 +51,8 @@ object TabExtractor {
         val url = urlBar ?: urlLikeEdit ?: return null
         if (url.isFocused) return null
         val text = url.text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        return TabSnapshot(packageName, text, title?.trim())
+        val trusted = URL_BAR_ID_SUFFIXES.any { url.viewId == packageName + it }
+        return TabSnapshot(packageName, text, title?.trim(), trustedAddress = trusted)
     }
 
     private fun String?.isUrlLike() = this != null && !trim().contains(' ') && extractHost(this) != null

@@ -55,6 +55,32 @@ class TelegramContentTest {
         assertNull(match(frame(list(post("хент"), post("манга")), frame(label("Новости"), label("321 подписчик"))), adult))
     }
 
+    @Test fun readOnlyConfirmedChannelDescriptionsAndCaptions() {
+        val adult = rule.copy(adultFilter = true)
+        val about = Node("org.telegram.ui.Cells.AboutLinkCell", contentDescription = "тян эро")
+        fun profile(status: String) = frame(list(about), frame(label("Новости"), label(status)))
+        assertEquals(VerdictSource.KEYWORD, match(profile("20 subscribers"), adult))
+        for (status in listOf("online", "123 members", "бот", "в сети"))
+            assertNull(TelegramContent.extract(profile(status)))
+        assertEquals(VerdictSource.KEYWORD, match(channel("влажная писечка телеграм"), adult))
+        assertNull(match(search("новости", post("тян эро")), adult))
+    }
+
+    @Test fun neuralInputSkipsMessagesAndChannelResultMetadata() {
+        val adult = rule.copy(adultFilter = true)
+        val seen = mutableListOf<String>()
+        val model = app.tabguard.core.match.NeuralFilter { seen.add(it); 0.0 }
+        val global = frame(label("Глобальный поиск"))
+        val q = search("книги", post("личное сообщение"), global, post("канал книг, @reading, 100 подписчиков"),
+            post("Аноним, @someone, online"), frame(label("Сообщения")), post("личный результат"))
+        TelegramContent.extract(q)!!.match(listOf(adult),model)
+        assertEquals(listOf("книги","канал книг"), seen)
+        seen.clear()
+        for (s in listOf("online","bot","100 участников","в сети"))
+            TelegramContent.extract(channel("Личное",s))?.match(listOf(adult),model)
+        assertTrue(seen.isEmpty())
+    }
+
     @Test fun neverTreatChatsAsChannels() {
         for (status in listOf("в сети", "бот", "100 участников", "online", "78 members", "123 monthly users")) {
             assertNull(TelegramContent.extract(channel("NSFW", status)))
@@ -90,6 +116,7 @@ class TelegramContentTest {
             frame(label("Автор"), label("100 подписчиков")), frame(label("Контакт"), label("online")))))
         val tabs = list(Node("android.view.View", "Чаты"), Node("android.view.View", "Каналы"))
         val draft = Node("android.widget.EditText", "NSFW", isFocused = true)
+        assertNull(TelegramContent.extract(frame(list(post("hello")), tabs, frame(label("Контакт"),label("online")), draft)))
         assertNull(TelegramContent.extract(frame(frame(tabs, list()), frame(list(post("hello")), draft))))
         assertNull(TelegramContent.extract(frame(channel("safe"), search("NSFW"))))
     }

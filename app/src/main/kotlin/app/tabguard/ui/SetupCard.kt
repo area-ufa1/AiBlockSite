@@ -11,6 +11,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import app.tabguard.container
+import app.tabguard.service.ModelState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -25,8 +29,8 @@ fun SetupCard(
 ) {
     Card(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val running = state.serviceStatus == ServiceStatus.RUNNING
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val running = state.serviceStatus == ServiceStatus.RUNNING
                 Text(
                     stringResource(
                         when (state.serviceStatus) {
@@ -41,6 +45,11 @@ fun SetupCard(
                 if (!running) Button(onClick = onEnableService) { Text(stringResource(R.string.setup_enable)) }
             }
             HorizontalDivider()
+            val model = LocalContext.current.container.neural.state.collectAsState().value
+            if (running && model != ModelState.IDLE) {
+                Text(stringResource(if (model == ModelState.READY) R.string.neural_ready else R.string.neural_unavailable),
+                    style = MaterialTheme.typography.bodySmall)
+            }
             Text(stringResource(R.string.local_filter_hint), style = MaterialTheme.typography.bodySmall)
         }
     }

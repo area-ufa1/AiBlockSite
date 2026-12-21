@@ -32,7 +32,6 @@ import app.tabguard.core.ui.TelegramContent
 import app.tabguard.core.ui.TelegramProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.SharingStarted
@@ -52,14 +51,17 @@ class TabGuardAccessibilityService : AccessibilityService() {
     private var blockAction: BlockAction? = null
     private var youtubeCategoryId: StateFlow<Long?>? = null
     private var lastShortsBlockAt = 0L
-    private var telegramCheck: Job? = null
-    private var inputCheck: Job? = null
+    private val telegramCheck = ScreenCheck<TelegramContent.Screen>(scope)
+    private val inputCheck = ScreenCheck<String>(scope)
     private var youtubeGuard: YouTubeGuard? = null
 
     override fun onServiceConnected() {
         running = true
         startGuardForeground()
         val c = container
+        scope.launch {
+            if (c.repository.enabledCategories().any { it.adultFilter }) c.neural.warmUp()
+        }
         browsers = queryBrowsers()
         scope.launch(Dispatchers.Main.immediate) {
             c.settings.searchOnly.collect { enabled ->
@@ -83,6 +85,7 @@ class TabGuardAccessibilityService : AccessibilityService() {
             classifier = ClassifierChain({ null }),
             categories = c.repository::enabledCategories,
             onBlock = { tab, block -> action.perform(tab, block) },
+            extraAddressCheck = { tab, rules -> c.neural.filter(kotlin.coroutines.coroutineContext).address(tab, rules) },
         )
     }
 
@@ -99,6 +102,8 @@ class TabGuardAccessibilityService : AccessibilityService() {
         val p = pipeline ?: return
         val root = rootInActiveWindow ?: return
         if (root.packageName?.toString() != pkg) return
+        if (!TelegramProfile.isTelegram(pkg)) telegramCheck.cancel()
+        if (pkg !in browsers) inputCheck.cancel()
         if (pkg !in browsers && !TelegramProfile.isTelegram(pkg)) {
             p.clearObservedAddress()
             guardSystemScreen(pkg)
@@ -107,8 +112,7 @@ class TabGuardAccessibilityService : AccessibilityService() {
         val node = AccessibilityUiNode(root)
         if (TelegramProfile.isTelegram(pkg)) {
             p.clearObservedAddress()
-            telegramCheck?.cancel()
-            val screen = TelegramContent.extract(node) ?: return
+            val screen = TelegramContent.extract(node) ?: return telegramCheck.cancel()
             checkTelegram(TabSnapshot(pkg, null, null, root.windowId), screen)
         } else {
             val query = browserQuery(root, pkg)
@@ -117,6 +121,7 @@ class TabGuardAccessibilityService : AccessibilityService() {
                 checkBrowserInput(TabSnapshot(pkg, null, null, root.windowId), query.second)
                 return
             }
+            inputCheck.cancel()
             if (typing) return
             TabExtractor.extract(pkg, node)?.let {
                 if (youtubeGuard != null && it.url?.let(YouTubeSearch::web) == YouTubeSearch.Mode.SHORTS) {
@@ -142,10 +147,10 @@ class TabGuardAccessibilityService : AccessibilityService() {
     }
 
     private fun checkBrowserInput(tab: TabSnapshot, query: String) {
-        inputCheck?.cancel()
-        inputCheck = scope.launch {
-            val verdict = LocalMatcher.browserInput(tab.packageName, query, container.repository.enabledCategories())
-                ?: return@launch
+        inputCheck.submit(tab, query) {
+            val verdict = container.neural.filter(coroutineContext)
+                .input(tab.packageName, query, container.repository.enabledCategories())
+                ?: return@submit
             blockAction?.perform(tab, verdict, search = true) { current ->
                 val root = rootInActiveWindow ?: return@perform false
                 if (root.packageName?.toString() != current.packageName || root.windowId != current.windowId)
@@ -163,8 +168,8 @@ class TabGuardAccessibilityService : AccessibilityService() {
 
     private fun checkTelegram(tab: TabSnapshot, screen: TelegramContent.Screen) {
         val repo = container.repository
-        telegramCheck = scope.launch {
-            val verdict = screen.match(repo.enabledCategories()) ?: return@launch
+        telegramCheck.submit(tab, screen) {
+            val verdict = screen.match(repo.enabledCategories(), container.neural.filter(coroutineContext)) ?: return@submit
             blockAction?.perform(tab, verdict, search = screen.search) { current ->
                 val root = rootInActiveWindow ?: return@perform false
                 if (root.packageName?.toString() != current.packageName || root.windowId != current.windowId ||
@@ -181,7 +186,9 @@ class TabGuardAccessibilityService : AccessibilityService() {
         if (tab.packageName == YouTubeShorts.PACKAGE) {
             if (!YouTubeShorts.isShortsPlayer(tab.packageName, node)) return false
         } else {
-            val current = TabExtractor.extract(tab.packageName, node)?.url ?: return false
+            val live = TabExtractor.extract(tab.packageName, node) ?: return false
+            if (live.trustedAddress != tab.trustedAddress) return false
+            val current = live.url ?: return false
             val matched = tab.url ?: return false
             if (LocalMatcher.normalizeForPrefix(current) != LocalMatcher.normalizeForPrefix(matched)) return false
         }

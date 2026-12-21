@@ -5,6 +5,7 @@ import app.tabguard.data.AppDatabase
 import app.tabguard.data.BundledLists
 import app.tabguard.data.CategoryRepository
 import app.tabguard.data.SettingsStore
+import app.tabguard.service.OnDeviceModel
 import app.tabguard.termux.TermuxClaudeClassifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,5 +18,6 @@ class AppContainer(app: Application) {
     val lists = BundledLists(app.assets)
     val repository = CategoryRepository(db, lists)
     val settings = SettingsStore(app)
+    val neural = OnDeviceModel(app.assets)
     val termux = TermuxClaudeClassifier(app)
 }

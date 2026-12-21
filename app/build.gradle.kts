@@ -52,6 +52,7 @@ android {
     }
 
     buildFeatures { compose = true }
+    androidResources { noCompress += "onnx" }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -73,6 +74,7 @@ ksp {
 
 dependencies {
     implementation(project(":core"))
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

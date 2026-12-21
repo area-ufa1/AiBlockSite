@@ -23,7 +23,11 @@ internal object AdultIntent {
     private val service = setOf("storyengine", "storiendzhin", "storiengin", "storiendjin")
     private val compounds = listOf("hentmanga", "xentmanga", "mangahent", "mangaxent",
         "hentaimanga", "xentaimanga", "henttg", "xenttg", "eromanga", "pornmanga", "pornomanga")
-    private val multi = explicit + short + service + setOf("dlyavzroslyh", "dlyavzroslyx", "foradults", "r18", "18plus")
+    private val slang = setOf("tyan", "tian", "tyanki", "tyanochka")
+    private val intimate = setOf("pisechka", "pisechki", "pisechku", "pusechka", "piska", "piski", "pisku")
+    private val modifiers = setOf("vlazhnaya", "vlazhnaia", "mokraya", "mokraia", "vlazhnye", "mokrye")
+    private val multi = explicit + short + service + slang + intimate + modifiers +
+        setOf("dlyavzroslyh", "dlyavzroslyx", "foradults", "r18", "18plus", "epo")
     private const val LIMIT = 8192
 
     fun serviceHost(host: String?): Boolean {
@@ -31,15 +35,23 @@ internal object AdultIntent {
         return name == "storyengine.live" || name.endsWith(".storyengine.live")
     }
 
-    private fun telegram(host: String?) = host != null && listOf("t.me", "telegram.me", "telegram.org", "telegram.dog")
+    fun telegram(host: String?) = host != null && listOf("t.me", "telegram.me", "telegram.org", "telegram.dog")
         .any { host == it || host.endsWith(".$it") }
+
+    // Stop at the start of a nested message payload, even after form decoding introduced spaces.
+    private val draftStart = Regex("""(?i)(?:tg://|(?:t\.me|telegram\.(?:me|org|dog))(?::\d+)?/)[^\s?#]*[?#]""")
+
+    fun stripDraft(text: String): String {
+        val match = draftStart.find(text) ?: return text
+        return text.substring(0, match.range.last)
+    }
 
     fun withoutDraft(url: String, host: String?) =
         if (telegram(host) || url.startsWith("tg://", ignoreCase = true))
             url.substringBefore('?').substringBefore('#') else url
 
     fun searchTerms(url: String, host: String?): Sequence<String> = sequence {
-        val bounded = withoutDraft(url.take(LIMIT), host)
+        val bounded = stripDraft(withoutDraft(url.take(LIMIT), host))
         val path = bounded.substringBefore('?').substringBefore('#').substringAfter("://").substringAfter('/', "")
         if (telegram(host)) {
             if (path.isNotEmpty()) yield(decode(path))
@@ -51,7 +63,7 @@ internal object AdultIntent {
         for (part in bounded.splitToSequence('?', '&', '#')) {
             if (part.substringBefore('=').lowercase() !in names) continue
             val term = decode(part.substringAfter('=', "").replace('+', ' '))
-            if (term.isNotBlank()) yield(term)
+            if (term.isNotBlank()) yield(stripDraft(term))
         }
     }
 
@@ -70,7 +82,7 @@ internal object AdultIntent {
             'х' -> "x"; 'н' -> "n"; 'т' -> "t"; 'а' -> "a"; 'е', 'э', '3' -> "e"
             'и', 'і', 'й' -> "i"; 'я' -> "ya"; 'м' -> "m"; 'г' -> "g"; 'в' -> "v"
             'л' -> "l"; 'с' -> "s"; 'к' -> "k"; 'у' -> "u"; 'д' -> "d"; 'ж' -> "zh"
-            'з' -> "z"; 'б' -> "b"; 'о', '0' -> "o"; 'п' -> "p"; 'р' -> "r"; 'ы' -> "y"
+            'з' -> "z"; 'б' -> "b"; 'о', '0' -> "o"; 'п' -> "p"; 'р' -> "r"; 'ы' -> "y"; 'ч' -> "ch"
             else -> c.toString()
         })
     }
@@ -96,6 +108,10 @@ internal object AdultIntent {
         var lastCue = -100
         var lastShort = -100
         var lastDestination = -100
+        var lastSlang = -100
+        var lastIntimate = -100
+        var lastModifier = -100
+        var lastErotic = -100
         for ((index, word) in words.withIndex()) {
             if (word in subjects) lastSubject = index
             if (word in destination) lastDestination = index
@@ -109,11 +125,18 @@ internal object AdultIntent {
                 if (part.length > 16) break
                 if (part !in multi) continue
                 if (part in explicit || part in service) return true
+                if (part in slang) lastSlang = index
+                if (part in intimate) lastIntimate = index
+                if (part in modifiers) lastModifier = index
+                if (part == "ero" || part == "erot" || part == "epo") lastErotic = index
+                if (part in slang || part in intimate || part in modifiers || part == "epo") continue
                 if (part in short) lastShort = index
                 lastCue = index
             }
             if (index - lastSubject <= 6 && index - lastCue <= 6) return true
             if (index - lastShort <= 4 && index - lastDestination <= 4) return true
+            if (index - lastSlang <= 4 && index - lastErotic <= 4) return true
+            if (index - lastIntimate <= 4 && index - maxOf(lastSlang, lastModifier, lastDestination) <= 4) return true
         }
         return false
     }
