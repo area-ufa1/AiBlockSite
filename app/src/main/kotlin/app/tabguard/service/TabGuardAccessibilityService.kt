@@ -142,7 +142,9 @@ class TabGuardAccessibilityService : AccessibilityService() {
             field.isPassword || root.windowId != field.windowId) return null
         var parent = field.parent
         repeat(40) {
-            val current = parent ?: return TabExtractor.searchInput(pkg, AccessibilityUiNode(field))?.let { field to it }
+            val current = parent ?: return TabExtractor.searchInput(
+                pkg, AccessibilityUiNode(field), field.textSelectionStart, field.textSelectionEnd,
+            )?.let { field to it }
             if (current.className?.toString() == "android.webkit.WebView") return null
             parent = current.parent
         }

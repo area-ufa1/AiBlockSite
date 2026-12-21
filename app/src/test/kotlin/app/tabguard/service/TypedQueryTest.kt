@@ -18,7 +18,7 @@ class TypedQueryTest {
     private val rules = listOf(Category(1, "adult", true, listOf("порн", "хентай"), emptySet(), adultFilter = true))
     private val apps = listOf("com.android.chrome", "com.yandex.browser", "org.telegram.messenger")
     private val scored = mutableListOf<String>()
-    private val model = NeuralFilter { scored.add(it); if (it in setOf("пор", "хен")) 0.96 else 0.0 }
+    private val model = NeuralFilter { scored.add(it); if (it in setOf("пор", "хен", "пример")) 0.96 else 0.0 }
 
     @Test fun typingThroughPrefixesScoresOnlyTheCompletedWord() = runTest {
         for (pkg in apps) for ((prefix, word) in listOf("пор" to "порт", "хен" to "хендай")) {
@@ -36,8 +36,29 @@ class TypedQueryTest {
             assertTrue(scored.isEmpty())
             advanceTimeBy(1)
             runCurrent()
-            assertEquals(listOf(word), scored)
+            val expected = if (pkg != apps.last() && word == "порт") emptyList() else listOf(word)
+            assertEquals(expected, scored)
             assertTrue(hits.isEmpty())
+        }
+    }
+
+    @Test fun shortBrowserPrefixesDoNotExpireWhileTheFieldIsFocused() = runTest {
+        val high = NeuralFilter { scored.add(it); 0.99 }
+        for (pkg in apps.take(2)) {
+            for (text in listOf("пор", "  хен ", "хенд", "хенда", "ХЕН", "хен ")) {
+                assertNull(text, checkTypedQuery(pkg, text, rules, high))
+                advanceTimeBy(2000)
+            }
+        }
+        assertTrue(scored.isEmpty())
+    }
+
+    @Test fun browserStillChecksLongerInputsAndContextAndTelegramStillChecksLiveSearch() = runTest {
+        val high = NeuralFilter { scored.add(it); 0.99 }
+        for ((pkg, text) in listOf(apps.first() to "пример", apps.first() to "а б", apps.last() to "хен")) {
+            val before = testScheduler.currentTime
+            assertEquals(VerdictSource.NEURAL, checkTypedQuery(pkg, text, rules, high)?.source)
+            assertEquals(700L, testScheduler.currentTime - before)
         }
     }
 
@@ -47,7 +68,7 @@ class TypedQueryTest {
             val check = ScreenCheck<String>(this)
             val hits = mutableListOf<VerdictSource>()
             repeat(7) {
-                check.submit(tab, "пор") { checkTypedQuery(pkg, "пор", rules, model)?.let { hits.add(it.source) } }
+                check.submit(tab, "пример") { checkTypedQuery(pkg, "пример", rules, model)?.let { hits.add(it.source) } }
                 advanceTimeBy(100)
             }
             assertTrue(hits.isEmpty())
@@ -59,7 +80,7 @@ class TypedQueryTest {
     @Test fun leavingAndReturningToSameFieldStartsAFreshPause() = runTest {
         val tab = TabSnapshot(apps.first(), null, null, 10)
         val check = ScreenCheck<String>(this)
-        fun type() = check.submit(tab, "пор") { checkTypedQuery(tab.packageName, "пор", rules, model) }
+        fun type() = check.submit(tab, "пример") { checkTypedQuery(tab.packageName, "пример", rules, model) }
         type()
         advanceTimeBy(650)
         check.cancel()
@@ -68,11 +89,11 @@ class TypedQueryTest {
         assertTrue(scored.isEmpty())
         advanceTimeBy(1)
         runCurrent()
-        assertEquals(listOf("пор"), scored)
+        assertEquals(listOf("пример"), scored)
     }
 
     @Test fun explicitRulesBypassTheWait() = runTest {
-        for (pkg in apps) for (text in listOf("порно", "хентай", "тян эро")) {
+        for (pkg in apps) for (text in listOf("порн", "порно", "хентай", "тян эро", "хент манга тгк")) {
             assertEquals(VerdictSource.KEYWORD, checkTypedQuery(pkg, text, rules, model)?.source)
         }
         assertEquals(0L, testScheduler.currentTime)

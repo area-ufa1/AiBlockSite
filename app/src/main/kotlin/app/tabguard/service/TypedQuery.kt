@@ -18,6 +18,11 @@ internal suspend fun checkTypedQuery(
     val immediate = if (telegram != null) telegram.match(rules) else LocalMatcher.browserInput(pkg, query, rules)
     if (immediate != null || rules.none { it.enabled && it.adultFilter }) return immediate
 
+    // Single short words in an omnibox can still be prefixes, even after a pause.
+    // URLs after submission and Telegram's live search have their own checks.
+    val draft = query.trim()
+    if (telegram == null && draft.length <= 5 && draft.all(Char::isLetter)) return null
+
     delay(TYPING_PAUSE_MS)
     return if (telegram != null) telegram.match(rules, model) else model.input(pkg, query, rules)
 }

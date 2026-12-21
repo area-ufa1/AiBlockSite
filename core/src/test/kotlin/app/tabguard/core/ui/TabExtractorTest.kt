@@ -34,6 +34,17 @@ class TabExtractorTest {
         assertNull(TabExtractor.searchInput(chrome, FakeNode(className = "android.webkit.WebView", children = listOf(bar))))
     }
 
+    @Test fun chromeInlineSuggestionIsNotTypedUntilAccepted() {
+        val chrome = "com.android.chrome"
+        val field = FakeNode(viewId = "$chrome:id/url_bar", className = "android.widget.EditText",
+            isFocused = true, text = "хентай")
+        assertEquals("хен", TabExtractor.searchInput(chrome, field, 3, 6))
+        assertEquals("хен", TabExtractor.searchInput(chrome, field, 6, 3))
+        assertEquals(field.text, TabExtractor.searchInput(chrome, field, 6, 6))
+        assertEquals(field.text, TabExtractor.searchInput(chrome, field, -1, -1))
+        assertEquals(field.text, TabExtractor.searchInput(chrome, field, 2, 5))
+    }
+
     @Test fun onlyVerifiedAddressesGoToNeuralSearch() {
         val pkg = "com.android.chrome"
         val rules = listOf(app.tabguard.core.model.Category(1,"adult",true,emptyList(),emptySet(),adultFilter=true))
