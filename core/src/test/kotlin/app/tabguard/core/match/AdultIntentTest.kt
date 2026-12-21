@@ -24,6 +24,15 @@ class AdultIntentTest {
         }
     }
 
+    @Test fun slangProtectionSurvivesAnUnavailableModel() {
+        for (q in listOf("тян эро", "эро тян", "тян писечка", "влажная писечка", "влажная писечка тгк",
+            "влажная писечка телеграм", "тян-эро", "ТЯН эpo", "тян_писечка", "тян пuсечка")) {
+            assertEquals(q, VerdictSource.KEYWORD, verdict(q))
+        }
+        for (q in listOf("аниме тян", "аниме тгк", "влажная уборка", "тян рисунок", "рецепт блинов"))
+            assertNull(q, verdict(q))
+    }
+
     @Test fun normalTopicsStayAccessible() {
         for (q in listOf("манга", "манга тгк", "лучшая манга 2026", "читать мангу глава 18",
             "манга 18 том", "купить мангу", "18 лучших комиксов", "аниме для всей семьи",

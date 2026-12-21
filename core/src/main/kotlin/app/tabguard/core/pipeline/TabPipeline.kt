@@ -25,6 +25,7 @@ class TabPipeline(
     private val onUnknown: (String) -> Unit = {},
     private val debounceMs: Long = 500,
     private val now: () -> Long = System::currentTimeMillis,
+    private val extraAddressCheck: suspend (TabSnapshot, List<Category>) -> Verdict.Block? = { _, _ -> null },
 ) {
     private val lock = Any()
     private var pending: Job? = null
@@ -74,7 +75,9 @@ class TabPipeline(
     private suspend fun checkAddress(tab: TabSnapshot) {
         try {
             if (LocalMatcher.isAllowlisted(tab)) return
-            LocalMatcher.matchAddress(tab, categories())?.let { block(tab, it) }
+            val rules = categories()
+            val decision = LocalMatcher.matchAddress(tab, rules) ?: extraAddressCheck(tab, rules)
+            if (decision != null) block(tab, decision)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -33,6 +33,22 @@ class TabPipelineTest {
 
     private fun tab(t: String) = TabSnapshot("b", "$t.com", t)
 
+    @Test fun neuralAddressRunsEarlyAndStaleResultsAreDiscarded() = runTest {
+        val p = TabPipeline(backgroundScope, Classifier { _, _ -> Verdict.Allow }, { cats },
+            { tab, _ -> blocked += tab.title }, extraAddressCheck = { _, _ ->
+                delay(50)
+                Verdict.Block(1, VerdictSource.NEURAL)
+            })
+        p.submit(tab("stale"))
+        advanceTimeBy(10)
+        p.clearObservedAddress()
+        advanceTimeBy(90)
+        assertEquals(emptyList<String>(), blocked)
+        p.submit(tab("current"))
+        advanceTimeBy(90)
+        assertEquals(listOf("current"), blocked)
+    }
+
     @Test
     fun `blocked domain is handled before debounce even while tab events keep arriving`() = runTest {
         val p = pipeline(categories = listOf(cats.single().copy(domains = setOf("blocked.example")))) {

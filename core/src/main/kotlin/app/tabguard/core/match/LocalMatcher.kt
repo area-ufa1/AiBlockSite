@@ -59,17 +59,21 @@ object LocalMatcher {
         return null
     }
 
-    private fun Category.appliesTo(host: String?) =
+    internal fun Category.appliesTo(host: String?) =
         onlyHosts.isEmpty() || (host != null && onlyHosts.any { host.isWithin(it) })
 
     /** Only adult protection applies while typing. A draft never enters the tab pipeline. */
-    fun browserInput(pkg: String, value: String, categories: List<Category>): Verdict.Block? {
+    internal fun inputTab(pkg: String, value: String): TabSnapshot {
         val input = value.trim().take(8192)
         val host = extractHost(input)
         val url = input.takeIf { host != null || it.startsWith("tg://", ignoreCase = true) }
         // A dotted query can look like a bare host. Never pass URL parameters as a title.
         val query = input.takeIf { url == null || it.none { c -> c in "/?#@:" } }
-        val tab = TabSnapshot(pkg, url, query)
+        return TabSnapshot(pkg, url, query)
+    }
+
+    fun browserInput(pkg: String, value: String, categories: List<Category>): Verdict.Block? {
+        val tab = inputTab(pkg, value)
         if (isAllowlisted(tab)) return null
         return match(tab, categories.filter { it.adultFilter })
     }

@@ -25,7 +25,7 @@ data class Category(
     val adultFilter: Boolean = false,
 )
 
-enum class VerdictSource { DOMAIN, PREFIX, KEYWORD, CLAUDE }
+enum class VerdictSource { DOMAIN, PREFIX, KEYWORD, CLAUDE, NEURAL }
 
 sealed interface Verdict {
     data class Block(val categoryId: Long, val source: VerdictSource) : Verdict
