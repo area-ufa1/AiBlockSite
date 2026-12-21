@@ -24,6 +24,8 @@ class TabExtractorTest {
             isFocused = true, text = "хент манга тгк")
         val bar = field("$chrome:id/url_bar")
         assertEquals(bar.text, TabExtractor.searchInput(chrome, bar))
+        assertEquals("пор ", TabExtractor.searchInput(chrome, bar.copy(text = "пор ")))
+        assertNull(TabExtractor.searchInput(chrome, bar.copy(text = " ")))
         assertEquals(bar.text, TabExtractor.searchInput(yandex, field("$yandex:id/suggest_omnibox_query_edit")))
         assertNull(TabExtractor.searchInput(chrome, bar.copy(isFocused = false)))
         assertNull(TabExtractor.searchInput(yandex, bar))

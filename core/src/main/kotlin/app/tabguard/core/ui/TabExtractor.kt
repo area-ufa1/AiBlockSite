@@ -25,7 +25,8 @@ object TabExtractor {
         if (id != "com.yandex.browser:id/suggest_omnibox_query_edit" &&
             URL_BAR_ID_SUFFIXES.none { id == packageName + it }) return null
         if (!id.startsWith("$packageName:id/")) return null
-        return field.text?.trim()?.takeIf { it.isNotEmpty() }
+        // Keep spaces in the edit key so starting a new word resets the typing pause.
+        return field.text?.takeIf { it.isNotBlank() }
     }
 
     fun extract(packageName: String, root: UiNode): TabSnapshot? {

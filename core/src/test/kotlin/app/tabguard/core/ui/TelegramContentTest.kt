@@ -66,6 +66,27 @@ class TelegramContentTest {
         assertNull(match(search("новости", post("тян эро")), adult))
     }
 
+    @Test fun typingTimerAppliesToQueryOnlyAndResultsKeepTheirOwnChecks() {
+        val rules = listOf(rule.copy(adultFilter = true))
+        val seen = mutableListOf<String>()
+        val model = app.tabguard.core.match.NeuralFilter { seen.add(it); 0.99 }
+        val global = frame(label("Глобальный поиск"))
+        val query = TelegramContent.extract(search("пор", post("личное сообщение")))!!
+        assertEquals("пор", query.searchQuery)
+        assertEquals("пор ", TelegramContent.extract(search("пор "))?.searchQuery)
+        assertNull(TelegramContent.extract(search(" ")))
+        assertNull(query.matchContent(rules, model))
+        assertTrue(seen.isEmpty())
+        val results = TelegramContent.extract(search("пор", global, post("название, @books, 21 подписчик")))!!
+        assertEquals(query.searchQuery, results.searchQuery)
+        assertEquals(VerdictSource.NEURAL, results.matchContent(rules, model)?.source)
+        assertEquals(listOf("название"), seen)
+        val feed = TelegramContent.extract(channel("новость", name = "канал"))!!
+        assertNull(feed.searchQuery)
+        assertEquals(VerdictSource.NEURAL, feed.matchContent(rules, model)?.source)
+        assertEquals(listOf("название", "канал"), seen)
+    }
+
     @Test fun neuralInputSkipsMessagesAndChannelResultMetadata() {
         val adult = rule.copy(adultFilter = true)
         val seen = mutableListOf<String>()
