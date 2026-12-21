@@ -11,7 +11,9 @@
     <string name="setup_service_off">Служба доступности выключена — защита не работает</string>
     <string name="setup_service_stuck">Служба включена в настройках, но не запущена — выключите её и включите снова</string>
     <string name="setup_enable">Включить</string>
-    <string name="local_filter_hint">Проверка на устройстве. Фильтр учитывает ввод в адресной строке, адреса и заголовки в браузерах, текст каналов и общий поиск Telegram. Изображения и видео без подписей не распознаются.</string>
+    <string name="neural_ready">Локальная нейросеть готова</string>
+    <string name="neural_unavailable">Нейросеть недоступна. Проверка по правилам работает.</string>
+    <string name="local_filter_hint">Проверка на устройстве охватывает поиск в браузерах, адреса и заголовки страниц, общий поиск Telegram, названия, описания и подписи в каналах. Личные чаты и изображения без текста не проверяются.</string>
 
     <string name="categories_title">Категории</string>
     <string name="category_blocked">Заблокировано: %1$d</string>

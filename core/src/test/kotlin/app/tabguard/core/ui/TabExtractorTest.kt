@@ -32,6 +32,20 @@ class TabExtractorTest {
         assertNull(TabExtractor.searchInput(chrome, FakeNode(className = "android.webkit.WebView", children = listOf(bar))))
     }
 
+    @Test fun onlyVerifiedAddressesGoToNeuralSearch() {
+        val pkg = "com.android.chrome"
+        val rules = listOf(app.tabguard.core.model.Category(1,"adult",true,emptyList(),emptySet(),adultFilter=true))
+        val model = app.tabguard.core.match.NeuralFilter { 0.95 }
+        fun check(id:String?): Any? {
+            val field = FakeNode(viewId=id,className="android.widget.EditText",text="https://google.com/search?q=пример")
+            return model.address(requireNotNull(TabExtractor.extract(pkg,field)),rules)
+        }
+        assertNotNull(check("$pkg:id/url_bar"))
+        assertNull(check(null))
+        assertNull(check("another.package:id/url_bar"))
+        assertNull(check("$pkg:id/notes"))
+    }
+
     private fun webView(title: String?, desc: String? = null) =
         FakeNode(className = "android.webkit.WebView", text = title, contentDescription = desc)
 

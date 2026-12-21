@@ -19,6 +19,7 @@ class NeuralFilter(private val score: (String) -> Double) {
     }
 
     fun address(tab: TabSnapshot, categories: List<Category>): Verdict.Block? {
+        if (!tab.trustedAddress) return null
         val url = tab.url ?: return null
         val host = extractHost(url) ?: return null
         if (AdultIntent.telegram(host) || LocalMatcher.isAllowlisted(tab)) return null
@@ -31,7 +32,7 @@ class NeuralFilter(private val score: (String) -> Double) {
     private fun check(lines: Sequence<String>, host: String?, categories: List<Category>): Verdict.Block? {
         val adult = categories.firstOrNull { it.enabled && it.adultFilter && it.appliesTo(host) } ?: return null
         for (line in lines.distinct()) {
-            val text = line.trim()
+            val text = AdultIntent.stripDraft(line).trim()
             if (text.length < 3 || text.none(Char::isLetter) || education.matches(text)) continue
             val risk = try {
                 score(text)

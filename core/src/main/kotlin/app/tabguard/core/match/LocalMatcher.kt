@@ -52,9 +52,11 @@ object LocalMatcher {
         matchAddress(tab, categories)?.let { return it }
         val enabled = categories.filter { it.enabled }
         val host = tab.url?.let(::extractHost)
-        val texts = listOfNotNull(tab.title, tab.url?.let { AdultIntent.withoutDraft(it, host) }).map(::tokenize)
+        val title = tab.title?.let(AdultIntent::stripDraft)
+        val address = tab.url?.let { AdultIntent.withoutDraft(it, host) }?.let(AdultIntent::stripDraft)
+        val texts = listOfNotNull(title, address).map(::tokenize)
         enabled.filter { it.appliesTo(host) }.firstOrNull { c ->
-            (c.adultFilter && tab.title?.let(AdultIntent::matches) == true) || c.hasKeyword(texts)
+            (c.adultFilter && title?.let(AdultIntent::matches) == true) || c.hasKeyword(texts)
         }?.let { return Verdict.Block(it.id, VerdictSource.KEYWORD) }
         return null
     }

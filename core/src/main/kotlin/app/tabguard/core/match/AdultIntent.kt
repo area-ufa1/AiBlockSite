@@ -38,12 +38,20 @@ internal object AdultIntent {
     fun telegram(host: String?) = host != null && listOf("t.me", "telegram.me", "telegram.org", "telegram.dog")
         .any { host == it || host.endsWith(".$it") }
 
+    // Stop at the start of a nested message payload, even after form decoding introduced spaces.
+    private val draftStart = Regex("""(?i)(?:tg://|(?:t\.me|telegram\.(?:me|org|dog))(?::\d+)?/)[^\s?#]*[?#]""")
+
+    fun stripDraft(text: String): String {
+        val match = draftStart.find(text) ?: return text
+        return text.substring(0, match.range.last)
+    }
+
     fun withoutDraft(url: String, host: String?) =
         if (telegram(host) || url.startsWith("tg://", ignoreCase = true))
             url.substringBefore('?').substringBefore('#') else url
 
     fun searchTerms(url: String, host: String?): Sequence<String> = sequence {
-        val bounded = withoutDraft(url.take(LIMIT), host)
+        val bounded = stripDraft(withoutDraft(url.take(LIMIT), host))
         val path = bounded.substringBefore('?').substringBefore('#').substringAfter("://").substringAfter('/', "")
         if (telegram(host)) {
             if (path.isNotEmpty()) yield(decode(path))
@@ -55,7 +63,7 @@ internal object AdultIntent {
         for (part in bounded.splitToSequence('?', '&', '#')) {
             if (part.substringBefore('=').lowercase() !in names) continue
             val term = decode(part.substringAfter('=', "").replace('+', ' '))
-            if (term.isNotBlank()) yield(term)
+            if (term.isNotBlank()) yield(stripDraft(term))
         }
     }
 

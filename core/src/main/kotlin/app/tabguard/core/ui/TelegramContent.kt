@@ -79,7 +79,7 @@ object TelegramContent {
         if (queue.isNotEmpty()) return null
         val query = input
         if (query != null) {
-            if (header != null || lists.size > 2) return null
+            if (possibleHeaders != 0 || lists.size > 2) return null
             val tabs = lists.singleOrNull { list ->
                 val names = list.children.filter { it.className == "android.view.View" }.map { it.value().lowercase() }
                 names.any(searchTabs::contains) && names.any(channelTabs::contains)

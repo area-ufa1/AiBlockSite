@@ -6,6 +6,7 @@ data class TabSnapshot(
     val url: String?,
     val title: String?,
     val windowId: Int? = null,
+    val trustedAddress: Boolean = true,
 )
 
 /** Identity of a page for de-duplication and caching. */

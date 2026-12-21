@@ -116,6 +116,7 @@ class TelegramContentTest {
             frame(label("Автор"), label("100 подписчиков")), frame(label("Контакт"), label("online")))))
         val tabs = list(Node("android.view.View", "Чаты"), Node("android.view.View", "Каналы"))
         val draft = Node("android.widget.EditText", "NSFW", isFocused = true)
+        assertNull(TelegramContent.extract(frame(list(post("hello")), tabs, frame(label("Контакт"),label("online")), draft)))
         assertNull(TelegramContent.extract(frame(frame(tabs, list()), frame(list(post("hello")), draft))))
         assertNull(TelegramContent.extract(frame(channel("safe"), search("NSFW"))))
     }

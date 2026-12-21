@@ -44,6 +44,16 @@ class NeuralFilterTest {
         assertTrue(calls.isEmpty())
     }
 
+    @Test fun nestedAndPastedDraftLinksAreIgnored() {
+        for (q in listOf("см. https://t.me/user?text=пример+порно",
+            "https://google.com/search?q=https%3A%2F%2Ft.me%2Fuser%3Ftext%3Dпример%2Bпорно",
+            "https://google.com/search?q=https://t.me/user?text=пример",
+            "ссылка tg://resolve?domain=user&text=пример")) {
+            assertNull(model.input("browser",q,rules))
+        }
+        assertTrue(calls.none { "пример" in it })
+    }
+
     @Test fun medicalContextAndFailures() {
         val high = NeuralFilter { 0.99 }
         for (q in listOf("половое воспитание", "женское здоровье тгк","половое просвещение", "консультация гинеколога"))
