@@ -95,30 +95,33 @@ class TabGuardAccessibilityService : AccessibilityService() {
         val typing = event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
         if (!TelegramProfile.isTelegram(pkg) && (typing && pkg !in browsers ||
                 event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED)) return
-        if (pkg == YouTubeShorts.PACKAGE) {
-            if (youtubeGuard == null) guardYouTubeShorts()
-            return
-        }
         val p = pipeline ?: return
         val root = rootInActiveWindow ?: return
         if (root.packageName?.toString() != pkg) return
         if (!TelegramProfile.isTelegram(pkg)) telegramCheck.cancel()
-        if (pkg !in browsers) inputCheck.cancel()
-        if (pkg !in browsers && !TelegramProfile.isTelegram(pkg)) {
+        if (pkg == YouTubeShorts.PACKAGE || (pkg !in browsers && !TelegramProfile.isTelegram(pkg))) {
+            inputCheck.cancel()
             p.clearObservedAddress()
-            guardSystemScreen(pkg)
+            if (pkg == YouTubeShorts.PACKAGE) {
+                if (youtubeGuard == null) guardYouTubeShorts()
+            } else {
+                guardSystemScreen(pkg)
+            }
             return
         }
         val node = AccessibilityUiNode(root)
         if (TelegramProfile.isTelegram(pkg)) {
             p.clearObservedAddress()
-            val screen = TelegramContent.extract(node) ?: return telegramCheck.cancel()
-            checkTelegram(TabSnapshot(pkg, null, null, root.windowId), screen)
+            val screen = TelegramContent.extract(node)
+            val tab = TabSnapshot(pkg, null, null, root.windowId)
+            val query = screen?.searchQuery
+            if (query == null) inputCheck.cancel() else checkInput(tab, query)
+            if (screen == null) telegramCheck.cancel() else checkTelegram(tab, screen)
         } else {
             val query = browserQuery(root, pkg)
             if (query != null) {
                 p.clearObservedAddress()
-                checkBrowserInput(TabSnapshot(pkg, null, null, root.windowId), query.second)
+                checkInput(TabSnapshot(pkg, null, null, root.windowId), query.second)
                 return
             }
             inputCheck.cancel()
@@ -139,22 +142,28 @@ class TabGuardAccessibilityService : AccessibilityService() {
             field.isPassword || root.windowId != field.windowId) return null
         var parent = field.parent
         repeat(40) {
-            val current = parent ?: return TabExtractor.searchInput(pkg, AccessibilityUiNode(field))?.let { field to it }
+            val current = parent ?: return TabExtractor.searchInput(
+                pkg, AccessibilityUiNode(field), field.textSelectionStart, field.textSelectionEnd,
+            )?.let { field to it }
             if (current.className?.toString() == "android.webkit.WebView") return null
             parent = current.parent
         }
         return null
     }
 
-    private fun checkBrowserInput(tab: TabSnapshot, query: String) {
+    private fun checkInput(tab: TabSnapshot, query: String) {
         inputCheck.submit(tab, query) {
-            val verdict = container.neural.filter(coroutineContext)
-                .input(tab.packageName, query, container.repository.enabledCategories())
-                ?: return@submit
+            val verdict = checkTypedQuery(
+                tab.packageName, query, container.repository.enabledCategories(), container.neural.filter(coroutineContext),
+            ) ?: return@submit
             blockAction?.perform(tab, verdict, search = true) { current ->
                 val root = rootInActiveWindow ?: return@perform false
                 if (root.packageName?.toString() != current.packageName || root.windowId != current.windowId)
                     return@perform false
+                if (TelegramProfile.isTelegram(current.packageName)) {
+                    if (TelegramContent.extract(AccessibilityUiNode(root))?.searchQuery != query) return@perform false
+                    return@perform performGlobalAction(GLOBAL_ACTION_BACK) || performGlobalAction(GLOBAL_ACTION_HOME)
+                }
                 val (field, text) = browserQuery(root, current.packageName) ?: return@perform false
                 if (text != query) return@perform false
                 val empty = Bundle().apply {
@@ -169,7 +178,7 @@ class TabGuardAccessibilityService : AccessibilityService() {
     private fun checkTelegram(tab: TabSnapshot, screen: TelegramContent.Screen) {
         val repo = container.repository
         telegramCheck.submit(tab, screen) {
-            val verdict = screen.match(repo.enabledCategories(), container.neural.filter(coroutineContext)) ?: return@submit
+            val verdict = screen.matchContent(repo.enabledCategories(), container.neural.filter(coroutineContext)) ?: return@submit
             blockAction?.perform(tab, verdict, search = screen.search) { current ->
                 val root = rootInActiveWindow ?: return@perform false
                 if (root.packageName?.toString() != current.packageName || root.windowId != current.windowId ||

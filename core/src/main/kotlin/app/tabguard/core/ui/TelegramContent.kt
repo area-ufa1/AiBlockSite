@@ -22,8 +22,18 @@ object TelegramContent {
     private val channelTabs = setOf("каналы", "channels")
 
     data class Screen(val search: Boolean, private val lines: List<String>) {
-        fun match(categories: List<Category>, neural: NeuralFilter? = null): Verdict.Block? {
-            for (line in lines) {
+        val searchQuery: String? get() = if (search) lines.firstOrNull() else null
+
+        fun match(categories: List<Category>, neural: NeuralFilter? = null): Verdict.Block? =
+            matchFrom(0, categories, neural)
+
+        /** The focused query has its own timer. Channel results and posts are checked immediately. */
+        fun matchContent(categories: List<Category>, neural: NeuralFilter): Verdict.Block? =
+            matchFrom(if (search) 1 else 0, categories, neural)
+
+        private fun matchFrom(start: Int, categories: List<Category>, neural: NeuralFilter?): Verdict.Block? {
+            for (index in start until lines.size) {
+                val line = lines[index]
                 val text = links.replace(line) { AdultIntent.withoutDraft(it.value, extractHost(it.value)) }
                 val tab = TabSnapshot("org.telegram.messenger", "https://t.me/", text)
                 LocalMatcher.match(tab, categories)?.let { return it }
@@ -32,7 +42,7 @@ object TelegramContent {
                     LocalMatcher.matchAddress(tab.copy(url = address, title = null), categories)?.let { return it }
                 }
             }
-            val candidates = lines.asSequence().mapIndexed { index, line ->
+            val candidates = lines.asSequence().withIndex().drop(start).map { (index, line) ->
                 val content = if (search && index > 0) channelResult.replace(line, "") else line
                 links.replace(content, " ").trim()
             }
@@ -92,7 +102,7 @@ object TelegramContent {
             if (lists.any { list -> list !== tabs && ancestors(list).takeWhile { it !== pane }.any {
                     it === parents[query]
                 } }) return null
-            val term = query.text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val term = query.text?.takeIf { it.isNotBlank() } ?: return null
             val results = mutableListOf<String>()
             for (list in lists) {
                 var global = false

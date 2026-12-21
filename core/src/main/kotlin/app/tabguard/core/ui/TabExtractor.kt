@@ -19,13 +19,21 @@ object TabExtractor {
     private const val WEB_VIEW = "android.webkit.WebView"
 
     /** Called only for the native focus, never an editable element inside a web page. */
-    fun searchInput(packageName: String, field: UiNode): String? {
+    fun searchInput(
+        packageName: String, field: UiNode, selectionStart: Int = -1, selectionEnd: Int = -1,
+    ): String? {
         if (!field.isFocused || field.className != "android.widget.EditText") return null
         val id = field.viewId ?: return null
         if (id != "com.yandex.browser:id/suggest_omnibox_query_edit" &&
             URL_BAR_ID_SUFFIXES.none { id == packageName + it }) return null
         if (!id.startsWith("$packageName:id/")) return null
-        return field.text?.trim()?.takeIf { it.isNotEmpty() }
+        val text = field.text ?: return null
+        // Chrome selects the suggested suffix. The user hasn't accepted that text yet.
+        val start = minOf(selectionStart, selectionEnd)
+        val typed = if (packageName == "com.android.chrome" && start in 1 until text.length &&
+            maxOf(selectionStart, selectionEnd) == text.length) text.take(start) else text
+        // Keep spaces in the edit key so starting a new word resets the typing pause.
+        return typed.takeIf { it.isNotBlank() }
     }
 
     fun extract(packageName: String, root: UiNode): TabSnapshot? {

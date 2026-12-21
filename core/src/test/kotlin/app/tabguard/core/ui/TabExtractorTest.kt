@@ -24,12 +24,25 @@ class TabExtractorTest {
             isFocused = true, text = "хент манга тгк")
         val bar = field("$chrome:id/url_bar")
         assertEquals(bar.text, TabExtractor.searchInput(chrome, bar))
+        assertEquals("пор ", TabExtractor.searchInput(chrome, bar.copy(text = "пор ")))
+        assertNull(TabExtractor.searchInput(chrome, bar.copy(text = " ")))
         assertEquals(bar.text, TabExtractor.searchInput(yandex, field("$yandex:id/suggest_omnibox_query_edit")))
         assertNull(TabExtractor.searchInput(chrome, bar.copy(isFocused = false)))
         assertNull(TabExtractor.searchInput(yandex, bar))
         assertNull(TabExtractor.searchInput(chrome, field("$chrome:id/password")))
         assertNull(TabExtractor.searchInput(chrome, field("url_bar")))
         assertNull(TabExtractor.searchInput(chrome, FakeNode(className = "android.webkit.WebView", children = listOf(bar))))
+    }
+
+    @Test fun chromeInlineSuggestionIsNotTypedUntilAccepted() {
+        val chrome = "com.android.chrome"
+        val field = FakeNode(viewId = "$chrome:id/url_bar", className = "android.widget.EditText",
+            isFocused = true, text = "хентай")
+        assertEquals("хен", TabExtractor.searchInput(chrome, field, 3, 6))
+        assertEquals("хен", TabExtractor.searchInput(chrome, field, 6, 3))
+        assertEquals(field.text, TabExtractor.searchInput(chrome, field, 6, 6))
+        assertEquals(field.text, TabExtractor.searchInput(chrome, field, -1, -1))
+        assertEquals(field.text, TabExtractor.searchInput(chrome, field, 2, 5))
     }
 
     @Test fun onlyVerifiedAddressesGoToNeuralSearch() {
