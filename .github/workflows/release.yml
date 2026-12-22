@@ -14,7 +14,12 @@ permissions:
   contents: write
 
 jobs:
+  extension:
+    uses: ./.github/workflows/pc.yml
+    with:
+      version: ${{ inputs.version || github.ref_name }}
   release:
+    needs: extension
     runs-on: ubuntu-latest
     env:
       TABGUARD_VERSION: ${{ inputs.version || github.ref_name }}
@@ -24,9 +29,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: gradle/actions/setup-gradle@v4
       - name: Signing key
         env:
@@ -44,15 +46,14 @@ jobs:
         run: |
           ./gradlew --console=plain :core:test :app:testDebugUnitTest :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk TabGuard-Android.apk
-      - name: Test and package extension
-        run: |
-          (cd pc && npm test)
-          bash pc/scripts/package.sh
-          cp pc/dist/TabGuard-PC.zip TabGuard-PC.zip
+      - uses: actions/download-artifact@v4
+        with:
+          name: tab-guard-extension
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TABGUARD_VERSION }}
           target_commitish: ${{ github.sha }}
+          fail_on_unmatched_files: true
           files: |
             TabGuard-Android.apk
             TabGuard-PC.zip

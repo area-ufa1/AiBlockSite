@@ -14,6 +14,13 @@ if not exist "%~dp0TabGuard\manifest.json" (
   exit /b 1
 )
 
+if exist "%LOCALAPPDATA%\TabGuardRoblox\installed.json" (
+  echo  Обнаружен установленный компонент Roblox. Файлы расширения сохранены.
+  echo  Перед обновлением прочитайте раздел Roblox в УСТАНОВКА.txt.
+  pause
+  exit /b 1
+)
+
 if exist "%DEST%" rmdir /s /q "%DEST%"
 xcopy "%~dp0TabGuard" "%DEST%\" /e /i /q /y >nul
 if errorlevel 1 (
