@@ -10,7 +10,8 @@ export async function localBlock(tabId,url) {
   try {
     const tab=await chrome.tabs.get(tabId);
     if((tab.pendingUrl||tab.url)!==url) return false;
-    await chrome.tabs.update(tabId,{url:blocked()});
+    // A spanning extension cannot show its own HTML in an incognito tab.
+    await chrome.tabs.update(tabId,{url:tab.incognito?'about:blank':blocked()});
     return true;
   } catch { return false; }
 }
@@ -41,7 +42,7 @@ export function installIntent(store) {
     const term=query(url);
     if(term && await decide(url,[term]))await localBlock(id,url);
   }
-  for(const event of [chrome.webNavigation.onCommitted,chrome.webNavigation.onHistoryStateUpdated]){
+  for(const event of [chrome.webNavigation.onCommitted,chrome.webNavigation.onHistoryStateUpdated,chrome.webNavigation.onReferenceFragmentUpdated].filter(Boolean)){
     event.addListener(d=>{if(!d.frameId && d.url)inspect(d.tabId,d.url).catch(()=>{});});
   }
   chrome.runtime.onMessage.addListener((m,sender,reply)=>{

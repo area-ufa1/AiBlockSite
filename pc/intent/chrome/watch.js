@@ -4,11 +4,9 @@
   const tg=/^(?:www\.)?(t\.me|telegram\.me|telegram\.dog)$/.test(u.hostname);
   if(tg && ([...u.searchParams].some(([k,v])=>!/^(single|embed|mode|t)$/.test(k)||!/^\d{0,8}$/.test(v))||u.hash||!/^\/(?:s\/)?[a-z][a-z0-9_]{3,31}(?:\/\d+)?\/?$/i.test(u.pathname)))return;
   if(!tg && !/^(?:\/|\/(?:search|websearch|images|videos?|find|results|html|lite)(?:\/.*)?)$/.test(u.pathname))return;
-  if(!tg && !u.search && !u.hash)return;
-  if(tg){
-    const {categories}=await chrome.storage.local.get('categories');
-    if(!categories?.some(c=>c.id==='porn'&&c.enabled))return;
-  }
+  const google=/(^|\.)google\./.test(u.hostname);
+  if(!tg && !google && !u.search && !u.hash)return;
+  let enabled=false;
   let waiting=false, stamp=0;
   const style=document.createElement('style');
   style.textContent='html{visibility:hidden!important}';
@@ -17,8 +15,48 @@
     if(document.documentElement&&!style.isConnected)document.documentElement.append(style);
   }
   function release() {waiting=false;style.remove();}
-  function guard(e) {if(waiting){e.preventDefault();e.stopImmediatePropagation();}}
-  for(const kind of ['click','auxclick','submit','keydown','pointerdown'])addEventListener(kind,guard,true);
+  function stopPage(){
+    ++stamp;
+    hold();
+    location.replace('about:blank');
+  }
+  function unsafeSearch(){
+    return !tg && enabled && quick(query(location.href))===true;
+  }
+  function telegramResult(link){
+    try{
+      let dest=new URL(link.href);
+      if(dest.origin===u.origin && dest.pathname==='/url'){
+        dest=new URL(dest.searchParams.get('url')||dest.searchParams.get('q'));
+      }
+      return dest.protocol==='tg:' || (/^https?:$/.test(dest.protocol) &&
+        /^(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)$/i.test(dest.hostname));
+    }catch{return false;}
+  }
+  function guard(e) {
+    // A same-document search can change between the worker check and the click.
+    if(google && enabled && ['click','auxclick','contextmenu'].includes(e.type)){
+      const link=e.target?.closest?.('a[href]');
+      if(link && searchPage(location.href)){
+        const telegram=telegramResult(link);
+        // Only the public result heading, never the destination payload or editor.
+        const heading=telegram?link.querySelector('h3')?.textContent:'';
+        if(unsafeSearch() || (heading && quick(heading.slice(0,512))===true)){
+          e.preventDefault();e.stopImmediatePropagation();stopPage();return;
+        }
+      }
+    }
+    if(waiting){e.preventDefault();e.stopImmediatePropagation();}
+  }
+  for(const kind of ['click','auxclick','contextmenu','submit','keydown','pointerdown'])addEventListener(kind,guard,true);
+  if(!tg && u.search)hold();
+  const update=cats=>{enabled=!!cats?.some(c=>c.id==='porn'&&c.enabled);};
+  try{update((await chrome.storage.local.get('categories')).categories);}
+  catch{release();return;}
+  if(!enabled){release();return;}
+  chrome.storage.onChanged?.addListener((changes,area)=>{
+    if(area==='local' && changes.categories)update(changes.categories.newValue);
+  });
   function subscribers() {
     const info=document.querySelector('.tgme_channel_info_counter');
     const count=info?.querySelector('.counter_value')?.textContent?.trim();
@@ -26,7 +64,11 @@
     return /^\d[\d,. \u00a0\u202f]*(?:[kmbкм]|тыс\.?|млн)?\s+(?:subscribers?|подписчик(?:а|ов)?)$/iu.test(label)?label:'';
   }
   async function check() {
+    if(!enabled){release();return;}
+    if(!tg && !searchPage(location.href)){release();return;}
+    if(chrome.extension?.inIncognitoContext && unsafeSearch()){stopPage();return;}
     const seq=++stamp;
+    const current=location.href;
     const message={type:'intent-guard'};
     if(tg) {
       // Only fixed subscriber counters. Never read profile text until a broadcast is established.
@@ -42,7 +84,9 @@
     const timer=setTimeout(()=>{if(seq===stamp)release();},6500);
     try{
       const answer=await chrome.runtime.sendMessage(message);
-      if(seq===stamp && !answer?.block)release();
+      if(seq!==stamp)return;
+      if(!answer?.block || location.href!==current)release();
+      else if(chrome.extension?.inIncognitoContext)stopPage();
     }catch{if(seq===stamp)release();}
     finally{if(!waiting)clearTimeout(timer);}
   }
@@ -64,5 +108,10 @@
     document.addEventListener('DOMContentLoaded',()=>{observer.disconnect();check();},{once:true});
     setTimeout(()=>{observer.disconnect();if(!stamp)release();},4500);
   } else check();
+  if(google){
+    const recheck=()=>{if(unsafeSearch() && chrome.extension?.inIncognitoContext)stopPage();};
+    addEventListener('hashchange',recheck);
+    globalThis.navigation?.addEventListener('currententrychange',recheck);
+  }
   addEventListener('pageshow',e=>{if(e.persisted)check();});
 })();

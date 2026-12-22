@@ -1,5 +1,6 @@
 // Preserve the active extension's version, permissions, category settings and Roblox integration.
 import {readFileSync,writeFileSync,copyFileSync,mkdirSync,existsSync} from 'node:fs';
+import {quick,query,searchPage} from './chrome/policy.mjs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const [ext,dest]=process.argv.slice(2);
@@ -23,6 +24,10 @@ const result=worker.replace('const store = createStore(chrome.storage.local);',
   .replace('    if (!verdict) {',"    if (verdict && (telegram(originalUrl) || search || verdict.categoryId === 'porn')) { await localBlock(tabId, originalUrl); return; }\n$&");
 mkdirSync(join(dest,'intent'),{recursive:true});
 mkdirSync(join(dest,'src'),{recursive:true});
-for(const file of ['policy.mjs','worker.mjs','blocked.html','watch.js'])copyFileSync(join(source,file),join(dest,'intent',file));
+for(const file of ['policy.mjs','worker.mjs','blocked.html'])copyFileSync(join(source,file),join(dest,'intent',file));
+// Content scripts are classic scripts. Bundle the same pure rules, without eval or an extra permission.
+const rules=[searchPage,query,quick].map(fn=>fn.toString()).join('\n');
+const watch=readFileSync(join(source,'watch.js'),'utf8');
+writeFileSync(join(dest,'intent/watch.js'),'(() => {\n'+rules+'\n'+watch+'\n})();\n');
 writeFileSync(join(dest,'src/background.js'),result);
 writeFileSync(join(dest,'manifest.json'),JSON.stringify(manifest,null,2)+'\n');

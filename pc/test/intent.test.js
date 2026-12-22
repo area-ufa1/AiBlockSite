@@ -86,3 +86,75 @@ test('Telegram drafts in an otherwise valid search never go to legacy handoff',a
  }
  assert.equal(searchPage('https://mail.google.com/search?q=example'),false);
 });
+import {localBlock} from '../intent/chrome/worker.mjs';
+import {searchPage} from '../intent/chrome/policy.mjs';
+const search='https://www.google.com/search?safe=active&q='+encodeURIComponent('хентай тгк').replace('%20','+');
+test('incognito cannot display a spanning extension page, normal tabs still use it',async()=>{
+ const ext='chrome-extension://test/intent/blocked.html';
+ const tab={incognito:true,url:search};
+ const calls=[];
+ globalThis.chrome={runtime:{getURL:()=>ext},tabs:{get:async()=>tab,update:async(id,{url})=>{
+  if(tab.incognito && url===ext)throw Error('spanning');
+  calls.push(url);
+ }}};
+ try{
+  assert.equal(quick(query(search)),true);
+  assert.equal(await localBlock(7,search),true);
+  tab.pendingUrl='https://example.org/';
+  assert.equal(await localBlock(7,search),false);
+  delete tab.pendingUrl;
+  tab.incognito=false;
+  assert.equal(await localBlock(7,search),true);
+  assert.deepEqual(calls,['about:blank',ext]);
+ }finally{delete globalThis.chrome}
+});
+async function simulateGoogle(href,enabled=true){
+ const listeners={},replaced=[];
+ const location={href,replace:url=>replaced.push(url)};
+ const document={title:'',documentElement:{append(){}},createElement:()=>({remove(){}})};
+ const chrome={extension:{inIncognitoContext:true},storage:{local:{get:async()=>({categories:[{id:'porn',enabled}]})}},
+  runtime:{sendMessage:async()=>{throw Error('background unavailable')}}};
+ const source=readFileSync(new URL('../intent/chrome/watch.js',import.meta.url),'utf8');
+ runInNewContext(source,{URL,URLSearchParams,chrome,location,document,quick,query,searchPage,
+  setTimeout(){},clearTimeout(){},addEventListener:(key,f)=>listeners[key]=f});
+ await new Promise(setImmediate);
+ function click(text='Новости',kind='click',href='https://t.me/example_news'){
+  let stopped=false;
+  const link={href,hostname:new URL(href).hostname,protocol:new URL(href).protocol,querySelector:()=>({textContent:text}),textContent:text};
+  listeners[kind]?.({type:kind,target:{closest:()=>link},preventDefault(){stopped=true},stopImmediatePropagation(){}});
+  return stopped;
+ }
+ return {replaced,click,location,document};
+}
+test('incognito stops a submitted Google query even if the background disconnects',async()=>{
+ assert.deepEqual((await simulateGoogle(search)).replaced,['about:blank']);
+ const disabled=await simulateGoogle(search,false);
+ assert.deepEqual(disabled.replaced,[]);
+ assert.equal(disabled.click('хентай'),false);
+});
+test('a Google results link cannot beat a same-document query change',async()=>{
+ for(const kind of ['click','auxclick']){
+  const view=await simulateGoogle('https://www.google.com/');
+  view.location.href=search;
+  assert.equal(view.click('Новости',kind),true);
+  assert.deepEqual(view.replaced,['about:blank']);
+ }
+});
+test('only explicit public Telegram result headings trigger on a benign Google page',async()=>{
+ const view=await simulateGoogle('https://www.google.com/search?q=манга');
+ assert.equal(view.click('Манга тгк'),false);
+ assert.equal(view.click('Хендай'),false);
+ assert.equal(view.click('Хентай тгк'),true);
+ assert.deepEqual(view.replaced,['about:blank']);
+});
+test('Google redirect links to Telegram cannot bypass the heading check',async()=>{
+ for(const param of ['q','url']){
+  for(const kind of ['click','auxclick','contextmenu']){
+   const view=await simulateGoogle('https://www.google.com/search?q=манга');
+   const wrapper='https://www.google.com/url?'+param+'=';
+   assert.equal(view.click('хентай тгк',kind,wrapper+encodeURIComponent('https://t.me.evil/path')),false);
+   assert.equal(view.click('новости',kind,wrapper+encodeURIComponent('https://t.me/share/url?text=хентай')),false);
+   assert.equal(view.click('хентай тгк',kind,wrapper+encodeURIComponent('https://t.me/example_news')),true);
+  }
+ }
+});
