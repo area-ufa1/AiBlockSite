@@ -11,17 +11,22 @@ foreach($f in $old){
  if((Get-FileHash -LiteralPath "$d\backup\$f").Hash -ne $meta.Original.$f){throw 'Backup changed'}
 }
 foreach($f in ($old+$extra)){
- if((Get-FileHash -LiteralPath "$ext\$f").Hash -ne $meta.Files.$f){throw 'Extension changed since install. Original files preserved in backup.'}
+ if(!(Test-Path -LiteralPath "$ext\$f")){continue}
+ $actual=(Get-FileHash -LiteralPath "$ext\$f").Hash
+ if($old -contains $f -and $actual -eq $meta.Original.$f){continue}
+ if($actual -ne $meta.Files.$f){throw 'Extension changed since install. Original files preserved in backup.'}
 }
 foreach($f in $old){Copy-Item -LiteralPath "$d\backup\$f" -Destination "$ext\$f" -Force}
-foreach($f in $extra){Remove-Item -LiteralPath "$ext\$f"}
-if(!(Get-ChildItem -LiteralPath "$ext\intent" -Force)){[IO.Directory]::Delete("$ext\intent")}
+foreach($f in $extra){if(Test-Path -LiteralPath "$ext\$f"){Remove-Item -LiteralPath "$ext\$f"}}
+if((Test-Path -LiteralPath "$ext\intent") -and !(Get-ChildItem -LiteralPath "$ext\intent" -Force)){[IO.Directory]::Delete("$ext\intent")}
 if(!$TestCopy){
  $key='HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.tabguard.intent'
  $run='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
- if((Get-Item $key).GetValue('') -eq "$d\host.json"){Remove-Item -LiteralPath $key}
+ if((Test-Path $key) -and (Get-Item $key).GetValue('') -eq "$d\host.json"){Remove-Item -LiteralPath $key}
  if((Get-Item $run).GetValue('TabGuardIntent') -eq ('"'+$d+'\TabGuardIntent.exe" --desktop')){Remove-ItemProperty -LiteralPath $run -Name TabGuardIntent}
- $stop=[Threading.EventWaitHandle]::OpenExisting('Local\TabGuardIntent.Exit.'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
- [void]$stop.Set();$stop.Dispose()
+ $stop=$null
+ if([Threading.EventWaitHandle]::TryOpenExisting('Local\TabGuardIntent.Exit.'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value,[ref]$stop)){
+  [void]$stop.Set();$stop.Dispose()
+ }
  'Original extension restored. Reload it in Chrome. Backup and inactive model files retained.'
 }

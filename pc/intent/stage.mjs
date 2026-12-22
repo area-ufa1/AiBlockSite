@@ -17,9 +17,10 @@ const matches=hosts.flatMap(h=>(h.startsWith('search.')?['']:h==='t.me'||h.start
 manifest.content_scripts.push({matches,js:['intent/watch.js'],run_at:'document_start'});
 if(!manifest.permissions.includes('nativeMessaging'))manifest.permissions.push('nativeMessaging');
 const result=worker.replace('const store = createStore(chrome.storage.local);',
-  "import { installIntent, telegram, localBlock } from '../intent/worker.mjs';\n$&\ninstallIntent(store);")
-  .replace('    const { categories } = await store.getState();',"    if (telegram(url)) return;\n$&")
-  .replace('    if (!verdict) {',"    if (verdict?.categoryId === 'porn') { await localBlock(tabId,url); return; }\n$&");
+  "import { searchPage } from '../intent/policy.mjs';\nimport { installIntent, telegram, query as intentSearch, localBlock } from '../intent/worker.mjs';\n$&\ninstallIntent(store);")
+  .replace('    const { categories } = await store.getState();',"    const originalUrl = url;\n    const search = searchPage(url);\n    if (telegram(url)) { url = new URL(url).origin + '/'; title = null; }\n$&")
+  .replace('let verdict = decide({ url, title, genre },', "const input = search ? { url: new URL(url).origin + '/?q=' + encodeURIComponent(intentSearch(url)), title: null, genre } : { url, title, genre };\n    let verdict = decide(input,")
+  .replace('    if (!verdict) {',"    if (verdict && (telegram(originalUrl) || search || verdict.categoryId === 'porn')) { await localBlock(tabId, originalUrl); return; }\n$&");
 mkdirSync(join(dest,'intent'),{recursive:true});
 mkdirSync(join(dest,'src'),{recursive:true});
 for(const file of ['policy.mjs','worker.mjs','blocked.html','watch.js'])copyFileSync(join(source,file),join(dest,'intent',file));

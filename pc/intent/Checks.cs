@@ -33,6 +33,15 @@ internal static class Checks {
         Expect(ChannelUI.Permit("JOIN CHANNEL",false,true) && ChannelUI.Permit("Подписаться",false,true),"channel only");
         Expect(!ChannelUI.Permit("JOIN CHANNEL",false,false),"missing history");
         Expect(ChannelUI.Permit("Mute",true,true) && !ChannelUI.Permit("Mute",false,true),"require extra proof");
+        foreach(var (type,cls,fresh) in new[]{("ControlType.Edit","",true),("ControlType.ListItem","",false),("ControlType.ListItem","other",true)})
+            ChannelUI.ReadRow(type,cls,()=>fresh,()=>{reads++;return "";});
+        Expect(reads==0,"unknown rows and stale channel");
+        Expect(ChannelUI.ReadRow("ControlType.ListItem","",()=>true,()=>"ok")=="ok","official channel row");
+        using(var broken=new Evaluator("missing-worker-test.exe")){
+            Expect(broken.Evaluate(["рецепт пирога"])==(false,false),"inference unavailable");
+            Expect(broken.Evaluate([bad[0]])==(true,true),"rules survive");
+            Expect(broken.Evaluate(["хен"])==(false,true),"safe after failure");
+        }
         Console.WriteLine("PASS "+count);
     }
 }

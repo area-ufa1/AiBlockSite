@@ -3,7 +3,7 @@ import {active,channelPath,channelPreview,query,review,telegram} from './policy.
 const pending=new Map();
 const blocked = () => chrome.runtime.getURL('intent/blocked.html');
 const classify = async lines => {
-  const result=await chrome.runtime.sendNativeMessage('com.tabguard.intent',lines);
+  const result=await chrome.runtime.sendNativeMessage('com.tabguard.intent',{lines});
   return result?.block===true;
 };
 export async function localBlock(tabId,url) {
@@ -60,4 +60,4 @@ export function installIntent(store) {
     return true;
   });
 }
-export {telegram};
+export {telegram,query};

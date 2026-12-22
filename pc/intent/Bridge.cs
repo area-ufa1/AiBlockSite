@@ -40,8 +40,8 @@ static class Bridge {
                 using var timeout=new CancellationTokenSource(8000);
                 var lines=JsonSerializer.Deserialize<string[]>(await Read(server,timeout.Token));
                 if(!Valid(lines)) continue;
-                var block=e.Block(lines!);
-                await Write(server,JsonSerializer.SerializeToUtf8Bytes(new {block,ready=!e.Error}),timeout.Token);
+                var (block,ready)=e.Evaluate(lines!);
+                await Write(server,JsonSerializer.SerializeToUtf8Bytes(new {block,ready}),timeout.Token);
             }catch(OperationCanceledException)when(stop.IsCancellationRequested){return;}
             catch{await Task.Delay(100);}
         }
@@ -51,12 +51,13 @@ static class Bridge {
         using var timeout=new CancellationTokenSource(8000);
         var ct=timeout.Token;
         var message=await Read(Console.OpenStandardInput(),ct);
-        var request=JsonSerializer.Deserialize<string[]>(message);
+        using var envelope=JsonDocument.Parse(message);
+        var request=envelope.RootElement.GetProperty("lines").Deserialize<string[]>();
         if(!Valid(request))return 3;
         using var p=new NamedPipeClientStream(".",Name,PipeDirection.InOut,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
         await p.ConnectAsync(2200,ct);
         if(!GetNamedPipeServerProcessId(p.SafePipeHandle,out int pid)||!Local(pid))return 4;
-        await Write(p,message,ct);
+        await Write(p,JsonSerializer.SerializeToUtf8Bytes(request),ct);
         var result=await Read(p,ct);
         await Write(Console.OpenStandardOutput(),result,ct);
         if(request is ["проверка фильтра поиска"]) {

@@ -46,6 +46,7 @@ foreach($name in @('intent\policy.mjs','intent\worker.mjs','intent\watch.js','in
  $meta.Files[$name]=(Get-FileHash -LiteralPath "$staged\$name").Hash
 }
 [IO.File]::WriteAllText("$dest\install.json",($meta|ConvertTo-Json -Depth 4),$utf)
+try {
 if(!$TestCopy){
  [void](New-Item -Path $hostKey -Force)
  Set-Item -Path $hostKey -Value "$dest\host.json"
@@ -58,7 +59,17 @@ if(!$TestCopy){
 foreach($f in @('intent\policy.mjs','intent\worker.mjs','intent\watch.js','intent\blocked.html','src\background.js','manifest.json')){
  Copy-Item -LiteralPath "$staged\$f" -Destination "$Extension\$f" -Force
 }
+ }catch{
+ & "$dest\restore.ps1" -TestCopy:$TestCopy
+ throw
+}
 if($TestCopy){
+ & "$dest\restore.ps1" -TestCopy
+ # Simulate power loss mid-update with only some files copied.
+ [void][IO.Directory]::CreateDirectory("$Extension\intent")
+ foreach($f in @('intent\policy.mjs','src\background.js')){
+  Copy-Item -LiteralPath "$staged\$f" -Destination "$Extension\$f" -Force
+ }
  & "$dest\restore.ps1" -TestCopy
  foreach($f in @('manifest.json','src\background.js')){
   if((Get-FileHash -LiteralPath "$Extension\$f").Hash -ne $meta.Original[$f]){throw 'Restore failed'}

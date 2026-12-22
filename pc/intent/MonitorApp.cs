@@ -38,7 +38,7 @@ sealed class MonitorApp : ApplicationContext {
     bool busy,disposed;
     string? fingerprint;
     bool denied;
-    long demoUntil;
+    long demoUntil,retryAt;
     static string Signature(ChannelUI.Frame f)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\0',f.Lines))));
     public MonitorApp(bool demo) {
         trial=demo;
@@ -68,9 +68,11 @@ sealed class MonitorApp : ApplicationContext {
                 icon.Text="Страж · ожидание канала";return;
             }
             string key=Signature(capture);
-            if(key!=fingerprint){
-                var block=await Task.Run(()=>evaluator.Block(capture.Lines));
-                if(evaluator.Error) {icon.Text="Страж · доступны только правила";return;}
+            if(key!=fingerprint || (retryAt!=0 && Environment.TickCount64>=retryAt)){
+                cover.Hide(); denied=false; fingerprint=null;
+                var (block,ready)=await Task.Run(()=>evaluator.Evaluate(capture.Lines));
+                if(disposed)return;
+                retryAt=ready?0:Environment.TickCount64+30000;
                 if(block||trial){
                     // Never act on an old verdict after a scroll, navigation or switch.
                     var fresh=await Task.Run(ChannelUI.Capture);
@@ -92,7 +94,7 @@ sealed class MonitorApp : ApplicationContext {
                     tick.Stop();demoUntil=Environment.TickCount64+2500;
                 }
             }else{
-                cover.Hide();icon.Text="Страж · разрешённый канал";
+                cover.Hide();icon.Text=retryAt==0?"Страж · разрешённый канал":"Страж · доступны только правила";
             }
         }catch{if(!disposed){cover.Hide();icon.Text="Страж · канал не подтверждён";}}
         finally{busy=false;}

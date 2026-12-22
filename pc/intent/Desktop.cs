@@ -73,6 +73,8 @@ static class ChannelUI {
         var now=Identify();
         return now!=null&&Same(now.Value.chat,frame.Chat)&&Same(now.Value.list,frame.List);
     }
+    internal static string ReadRow(string type,string cls,Func<bool> fresh,Func<string> read)
+        =>type=="ControlType.ListItem" && cls=="" && fresh()?read():"";
     internal static Frame? Capture() {
         var gate=Identify();
         if(gate==null)return null;
@@ -89,8 +91,8 @@ static class ChannelUI {
                 var row=rows[i];
                 var pos=row.Current.BoundingRectangle;
                 if(pos.IsEmpty || !clip.IntersectsWith(pos) || !Visible(row))continue;
-                if(!Current(frame))return [];
-                var text=row.Current.Name.Trim();
+                var text=ReadRow(row.Current.ControlType.ProgrammaticName,row.Current.ClassName,
+                    ()=>Current(frame) && Same(TreeWalker.RawViewWalker.GetParent(row),list),()=>row.Current.Name.Trim());
                 if(text.Length>0)result.Add(text[..Math.Min(text.Length,1400)]);
             }
             return result.ToArray();
