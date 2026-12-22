@@ -14,6 +14,12 @@ if not exist "%~dp0TabGuard\manifest.json" (
   exit /b 1
 )
 
+if exist "%DEST%\intent\" (
+  echo  Сначала восстановите расширение по инструкции в разделе «Локальный фильтр» в УСТАНОВКА.txt.
+  pause
+  exit /b 1
+)
+
 if exist "%LOCALAPPDATA%\TabGuardRoblox\installed.json" (
   echo  Обнаружен установленный компонент Roblox. Файлы расширения сохранены.
   echo  Перед обновлением прочитайте раздел Roblox в УСТАНОВКА.txt.

@@ -2,8 +2,16 @@ param([Parameter(Mandatory)][string]$Extension,
       [Parameter(Mandatory)][ValidatePattern('^[a-p]{32}$')][string]$Id,
       [switch]$TestCopy)
 $ErrorActionPreference='Stop'
-$stage=(Resolve-Path "$PSScriptRoot\..\..\.superpowers").Path
-$source=Join-Path $stage 'intent-publish'
+if($PSVersionTable.PSVersion.Major -lt 7){throw 'PowerShell 7 is required'}
+if(Test-Path -LiteralPath "$PSScriptRoot\runtime"){
+ $source=Join-Path $PSScriptRoot 'runtime'
+ $stage=[IO.Path]::GetTempPath()
+ $preflight=Start-Process -FilePath "$source\TabGuardIntent.exe" -ArgumentList '--test' -WindowStyle Hidden -Wait -PassThru
+ if($preflight.ExitCode -ne 0){throw 'Local model test failed. Check Microsoft Visual C++ Redistributable v14 x64 and unpack all files.'}
+} else {
+ $stage=(Resolve-Path "$PSScriptRoot\..\..\.superpowers").Path
+ $source=Join-Path $stage 'intent-publish'
+}
 $dest=Join-Path $env:LOCALAPPDATA TabGuardIntent
 $Extension=(Resolve-Path -LiteralPath $Extension).Path
 $hostKey='HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.tabguard.intent'
@@ -64,6 +72,11 @@ foreach($f in @('intent\policy.mjs','intent\worker.mjs','intent\watch.js','inten
  throw
 }
 if($TestCopy){
+ $manifest=Get-Content -Raw -LiteralPath "$Extension\manifest.json" | ConvertFrom-Json
+ if('nativeMessaging' -notin $manifest.permissions -or 'intent/watch.js' -notin $manifest.content_scripts.js){throw 'Missing content guard'}
+ $worker=[IO.File]::ReadAllText("$Extension\src\background.js")
+ if(!$worker.Contains('installIntent(store)') -or !$worker.Contains('const input = search ?')){throw 'Missing background guard'}
+ if($worker.Contains('import ''./roblox.js''') -ne ([IO.File]::ReadAllText("$dest\backup\src\background.js")).Contains('import ''./roblox.js''')){throw 'Roblox integration changed'}
  & "$dest\restore.ps1" -TestCopy
  # Simulate power loss mid-update with only some files copied.
  [void][IO.Directory]::CreateDirectory("$Extension\intent")
