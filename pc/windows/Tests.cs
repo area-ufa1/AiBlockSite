@@ -52,6 +52,21 @@ class Tests {
         Assert(!Player.ValidPath(@"C:\elsewhere\RobloxPlayerBeta.exe") && !Player.ValidPath(@"C:\RobloxStudioBeta.exe"),"foreign paths");
         Assert(!Player.ValidPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             @"Roblox\Versions\version-abcd\RobloxStudioBeta.exe")),"studio");
+        string file=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");
+        try {
+            Native.Save(c,file);
+            var restored=Native.Load(file);
+            Assert(!restored.CanEdit(200) && restored.CanEdit(1200100),"persist");
+            using(var ms=new MemoryStream()) {
+                Native.Write(ms,restored);
+                var message=ms.ToArray();
+                string json=System.Text.Encoding.UTF8.GetString(message,4,message.Length-4);
+                Assert(BitConverter.ToInt32(message,0)==message.Length-4 && json.Contains("\"999\"") && !json.Contains("Requested"),"snapshot");
+            }
+            restored.Requested=0;
+            Native.Save(restored,file);
+            Assert(!Native.Load(file).CanEdit(1200100),"cancel");
+        } finally { File.Delete(file); }
         Console.WriteLine("PASS " + n + " assertions");
     }
 }

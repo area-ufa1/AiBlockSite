@@ -20,6 +20,22 @@ class Program {
             }
             return 0;
         }
-        return 1;
+        try {
+            if(args.Length>0 && args[0].StartsWith("chrome-extension://",StringComparison.Ordinal))
+                return Native.Serve(args[0]);
+            bool first;
+            using(var mutex=new Mutex(true,@"Local\TabGuardRoblox.Tray",out first))
+            using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\TabGuardRoblox.Show")) {
+                if(!first) { show.Set(); return 0; }
+                System.Windows.Forms.Application.EnableVisualStyles();
+                using(var app=new Tray(show,args.Length==0))
+                    System.Windows.Forms.Application.Run(app);
+                GC.KeepAlive(mutex);
+            }
+            return 0;
+        } catch(Exception) {
+            if(args.Length==0) System.Windows.Forms.MessageBox.Show("Не удалось открыть настройки. Проверьте установку Стража Roblox.");
+            return 1;
+        }
     }
 }
