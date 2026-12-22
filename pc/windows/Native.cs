@@ -32,7 +32,7 @@ static class Native {
     }
     public static void Write(Stream output,Settings c) {
         var bytes=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(new {
-            version=1,enabled=c.Enabled,places=c.Places.Keys.ToArray(),bindings=c.Places
+            version=1,enabled=c.Enabled,places=c.Places.Keys.ToArray(),bindings=c.Places,emptyConfirmed=c.Places.Count==0
         }));
         var w=new BinaryWriter(output);
         w.Write(bytes.Length); w.Write(bytes); w.Flush();

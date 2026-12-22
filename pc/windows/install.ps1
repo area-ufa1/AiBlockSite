@@ -50,7 +50,9 @@ foreach($name in $files) {
  } else { Copy-Item -LiteralPath "$source\$name" -Destination "$Extension\$name" -Force }
  $hashes[$name]=(Get-FileHash -LiteralPath "$Extension\$name").Hash
 }
-Write-UtfFile 'installed.json' (@{Extension=$Extension;Hashes=$hashes}|ConvertTo-Json)
+$backup=@{}
+foreach($name in @('manifest.json','src\background.js')) { $backup[$name]=(Get-FileHash -LiteralPath "$dest\backup\$name").Hash }
+Write-UtfFile 'installed.json' (@{Extension=$Extension;Hashes=$hashes;Backup=$backup}|ConvertTo-Json)
 [void](New-Item -Path $hostKey -Force)
 Set-Item -Path $hostKey -Value "$dest\host.json"
 Set-ItemProperty -Path $run -Name TabGuardRoblox -Value ('"'+$dest+'\TabGuardRoblox.exe" --tray')

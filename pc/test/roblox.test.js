@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../extension/src/roblox.js';
@@ -26,6 +28,7 @@ test('only valid snapshots replace offline cache, explicit disable restores brow
   assert.equal(accept(null,{...enabled,places:[],bindings:{}}),null);
   const disabled={...enabled,enabled:false};
   assert.equal(accept(enabled,disabled),disabled);
+  assert.equal(accept(disabled,{...enabled,places:[],bindings:{}})?.enabled,true);
   assert.equal(route(url+'/charts',disabled),'pass');
 });
 
@@ -40,4 +43,51 @@ test('reconnect keeps cached rules until native host sends fresh state', async (
   receive({...enabled,enabled:false});
   assert.equal(stored.robloxPolicy.enabled,false);
   assert.equal((await read()).enabled,false);
+});
+test('a restored Roblox tab refreshes rules and rejects a late stale reply', async () => {
+  const location = { href: url + '/games/999' };
+  const events = {};
+  const requests = [];
+  let changed, blocked;
+  const mockNode = () => ({
+    append(node) { node.isConnected = true; },
+    remove() { this.isConnected = false; },
+    attachShadow() { return {querySelector: () => ({replaceChildren(){}, append(){}})}; },
+    toggleAttribute(key, value) { if (key === 'data-tg-stop') blocked = value; },
+  });
+  const sandbox = {
+    TabGuardRoblox: globalThis.TabGuardRoblox,
+    location,
+    document: {documentElement: mockNode(), createElement: mockNode, querySelectorAll: () => []},
+    chrome: {
+      storage: {onChanged: {addListener: fn => { changed = fn; }}},
+      runtime: {sendMessage: () => new Promise(resolve => requests.push(resolve))},
+    },
+    MutationObserver: class {observe(){}},
+    addEventListener(name,fn) { events[name]=fn; },
+    setInterval() {},
+  };
+  runInNewContext(readFileSync(new URL('../extension/content/roblox.js',import.meta.url),'utf8'),sandbox);
+  const disabled = {...enabled, enabled: false};
+  const reply = async value => {
+    requests.shift()(value);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await reply(disabled);
+  assert.equal(blocked,false);
+  events.pageshow();
+  await reply(enabled);
+  assert.equal(blocked,true);
+  events.pageshow();
+  changed({robloxPolicy:{newValue:enabled}},'local');
+  await reply(disabled);
+  assert.equal(blocked,true);
+  location.href = url + '/games/123';
+  events.popstate();
+  assert.equal(blocked,false);
+  location.href = url + '/charts';
+  events.popstate();
+  assert.equal(blocked,true);
+  changed({robloxPolicy:{newValue:disabled}},'local');
+  assert.equal(blocked,false);
 });

@@ -63,15 +63,18 @@
     }
   });
   observer.observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['href']});
+  let generation = 0;
   function apply(next) {
+    generation++;
     if (JSON.stringify(next) !== JSON.stringify(rules)) { rules = next; refresh(); }
   }
   chrome.storage.onChanged.addListener((changes,area) => {
     if (area === 'local' && changes.robloxPolicy?.newValue) apply(changes.robloxPolicy.newValue);
   });
   function sync() {
+    const before = generation;
     chrome.runtime.sendMessage({type:'roblox-policy'}).then(reply => {
-      if (reply && !rules) apply(reply);
+      if (reply && before === generation) apply(reply);
     }).catch(()=>{});
   }
   addEventListener('pageshow',sync);

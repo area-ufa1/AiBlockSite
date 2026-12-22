@@ -30,7 +30,7 @@
         !Array.isArray(next.places) || !next.bindings || typeof next.bindings !== 'object' ||
         next.places.length !== Object.keys(next.bindings).length ||
         !next.places.every(place => id(place) && id(next.bindings[place])) ||
-        (!old?.enabled && next.enabled && !next.places.length)) return old;
+        (!old && next.enabled && !next.places.length && next.emptyConfirmed !== true)) return old;
     return next;
   }
 

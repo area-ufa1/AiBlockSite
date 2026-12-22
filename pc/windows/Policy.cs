@@ -40,9 +40,8 @@ sealed class JoinState {
         }
         m=Report.Match(line);
         if (m.Success) {
-            if (Universe==null && Place!=null && Place!=m.Groups[1].Value) return;
-            if (Place==m.Groups[1].Value && Universe==m.Groups[2].Value) return;
-            if (Universe!=null) job=null;
+            // Reports only resolve a pending join. Older reports must never reopen a session.
+            if (Place!=m.Groups[1].Value || Universe!=null) return;
             Place=m.Groups[1].Value; Universe=m.Groups[2].Value; Invalid=false; Revision++;
         } else if (Regex.IsMatch(line,Header+@"(?:GameJoinLoadTime\] Report game_join_loadtime:|Output\] ! Joining game |SingleSurfaceApp\] leaveUGCGameInternal)")) {
             Invalid=true; Revision++;

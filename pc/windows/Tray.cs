@@ -94,7 +94,10 @@ sealed class Tray : ApplicationContext {
         Put(toggle,16,317,175,37,""); Put(quit,201,317,102,37,"Выйти"); Put(uninstall,313,317,181,37,"Удалить компонент");
         Put(new Label(),16,366,480,38,"Изменения действуют для Player и Chrome на этом компьютере.");
         request.Click+=(s,e)=>Edit(()=>c.Requested=c.Requested>0 && Settings.Now-c.Requested<1500000?0:Settings.Now,false);
-        toggle.Click+=(s,e)=>Edit(()=>{ c.Enabled=!c.Enabled; c.Requested=0; },c.Enabled);
+        toggle.Click+=(s,e)=>{
+            if(!c.Enabled && c.Places.Count==0 && !Yes("Список пуст. Закрывать Player при входе в любую игру?")) return;
+            Edit(()=>{ c.Enabled=!c.Enabled; c.Requested=0; },c.Enabled);
+        };
         add.Click+=(s,e)=>{
             string u=universe.Text.Trim(), p=place.Text.Trim();
             if(!Settings.Id(u)||!Settings.Id(p)||c.Places.ContainsKey(p)) {
@@ -105,7 +108,7 @@ sealed class Tray : ApplicationContext {
         remove.Click+=(s,e)=>{
             if(list.SelectedIndex<0) return;
             string key=c.Places.Keys.ElementAt(list.SelectedIndex);
-            if(Yes("Убрать место из списка? Если оно последнее в игре, Player с этой игрой закроется."))
+            if(Yes("Убрать место из списка? Если оно последнее в списке, Player будет закрываться при входе в любую игру."))
                 Edit(()=>c.Places.Remove(key),false);
         };
         quit.Click+=(s,e)=>Stop(false); uninstall.Click+=(s,e)=>Stop(true);

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 
 sealed class Watcher : IDisposable {
+    static readonly int Session=Process.GetCurrentProcess().SessionId;
     readonly Dictionary<int,Player> players=new Dictionary<int,Player>();
     readonly Dictionary<int,long> retry=new Dictionary<int,long>();
     public string Check(Action<string> warn) {
@@ -14,7 +15,7 @@ sealed class Watcher : IDisposable {
             int pid=p.Id;
             bool adopted=false;
             try {
-                if(p.SessionId!=Process.GetCurrentProcess().SessionId) continue;
+                if(p.SessionId!=Session) continue;
                 found.Add(pid);
                 long next;
                 if(retry.TryGetValue(pid,out next) && Player.Clock.ElapsedMilliseconds<next) {
