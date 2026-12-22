@@ -5,6 +5,14 @@ internal static class Program {
     static int Main(string[] args) {
         Console.InputEncoding=new UTF8Encoding(false);
         Console.OutputEncoding=new UTF8Encoding(false);
+        if(args.Length>0 && args[0].StartsWith("chrome-extension://",StringComparison.Ordinal)){
+            try{return Bridge.Native(args[0]).GetAwaiter().GetResult();}catch{return 5;}
+        }
+        if(args is ["--inspect"]) {
+            var root=ChannelUI.Root();
+            if(root==null) Console.WriteLine("Telegram not foreground"); else ChannelUI.Inspect(root);
+            return 0;
+        }
         if(args is ["--test"]) { Checks.Run(); return 0; }
         if(args is ["--score"]) {
             using var model=new Model();
