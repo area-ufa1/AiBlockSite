@@ -27,8 +27,9 @@ node "$ROOT/pc/scripts/bundle-roblox.mjs" "$DIST" "$mode"
 # Browser smoke tests and the site use the unpacked extension on non-Windows hosts.
 cp -R "$DIST/TabGuard" "$OUT/"
 if [[ "$mode" == "--extension-only" ]]; then exit 0; fi
+pwsh -NoProfile -NonInteractive -File "$ROOT/pc/intent/build.ps1" -Target "$DIST/Intent"
 if command -v zip >/dev/null 2>&1; then
-  (cd "$DIST" && zip -qr TabGuard-PC.zip TabGuard Roblox install.bat УСТАНОВКА.txt)
+  (cd "$DIST" && zip -qr TabGuard-PC.zip TabGuard Roblox Intent install.bat УСТАНОВКА.txt)
 elif command -v powershell.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
   DIST_WIN="$(cygpath -w "$DIST")"
   powershell.exe -NoProfile -NonInteractive -Command \

@@ -26,3 +26,19 @@ if ($mode.version -ne $plain.version -or 'nativeMessaging' -in $plain.permission
 # Exercise the actual archive on a disposable copy, with no Windows registration or process launch.
 & "$PSScriptRoot\test-install.ps1" -PackageRoot $root
 'PASS packaged extension, opt-in Windows component and clean removal'
+# Exercise the self-contained program as shipped, without installing any startup tasks.
+$intent=Join-Path $root 'Intent'
+foreach($f in @('install.ps1','restore.ps1','stage.mjs','chrome\worker.mjs','chrome\watch.js',
+ 'runtime\TabGuardIntent.exe','runtime\coreclr.dll','runtime\onnxruntime.dll','runtime\rubert\text.onnx',
+ 'runtime\rubert\LICENSE.txt','runtime\dotnet-license.txt','runtime\onnx-license.txt')){
+ if(!(Test-Path -LiteralPath "$intent\$f" -PathType Leaf)){throw "Missing Intent/$f"}
+}
+if((Test-Path "$root\TabGuard\intent") -or (Test-Path "$root\Roblox\extension\intent")){
+ throw 'Intent must remain opt-in'
+}
+$test=Start-Process -FilePath "$intent\runtime\TabGuardIntent.exe" -ArgumentList '--test' -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput "$root\result.txt"
+if($test.ExitCode -ne 0 -or (Get-Content "$root\result.txt" -Raw) -notmatch 'PASS [1-9]'){throw 'Packaged local model failed'}
+foreach($extension in @("$root\TabGuard","$root\Roblox\extension")){
+ & "$intent\install.ps1" -Extension $extension -Id ('a'*32) -TestCopy
+}
+'PASS packaged local search and Telegram protection with and without Roblox'
