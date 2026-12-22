@@ -27,6 +27,16 @@ export function installIntent(store) {
     }
     return await promise && active((await store.getState()).categories);
   }
+  // Offline smoke check on reload. Synthetic fixtures only, no actual navigation.
+  chrome.runtime.onInstalled.addListener(async()=>{
+    try {
+      const local='https://www.google.com/search?q=';
+      if(await decide(local,[query(local+encodeURIComponent('мокрая киска тгк'))]) &&
+         !(await decide(local,['хендай'])) &&
+         await decide(local,channelPreview('123 subscribers',()=>['хент манга тгк'])) &&
+         await classify(['эротика канал'])) await classify(['проверка фильтра поиска']);
+    } catch { /* No host on a non-configured PC. */ }
+  });
   async function inspect(id,url) {
     const term=query(url);
     if(term && await decide(url,[term]))await localBlock(id,url);

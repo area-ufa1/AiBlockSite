@@ -51,12 +51,21 @@ static class Bridge {
         using var timeout=new CancellationTokenSource(8000);
         var ct=timeout.Token;
         var message=await Read(Console.OpenStandardInput(),ct);
-        if(!Valid(JsonSerializer.Deserialize<string[]>(message)))return 3;
+        var request=JsonSerializer.Deserialize<string[]>(message);
+        if(!Valid(request))return 3;
         using var p=new NamedPipeClientStream(".",Name,PipeDirection.InOut,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
         await p.ConnectAsync(2200,ct);
         if(!GetNamedPipeServerProcessId(p.SafePipeHandle,out int pid)||!Local(pid))return 4;
         await Write(p,message,ct);
-        await Write(Console.OpenStandardOutput(),await Read(p,ct),ct);
+        var result=await Read(p,ct);
+        await Write(Console.OpenStandardOutput(),result,ct);
+        if(request is ["проверка фильтра поиска"]) {
+            using var response=JsonDocument.Parse(result);
+            if(response.RootElement.GetProperty("ready").GetBoolean() && !response.RootElement.GetProperty("block").GetBoolean()) {
+                using var signal=EventWaitHandle.OpenExisting(@"Local\TabGuardIntent.Verified."+WindowsIdentity.GetCurrent().User!.Value);
+                signal.Set();
+            }
+        }
         return 0;
     }
 }

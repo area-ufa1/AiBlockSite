@@ -3,8 +3,17 @@ using System.Text;
 internal static class Program {
     [STAThread]
     static int Main(string[] args) {
-        Console.InputEncoding=new UTF8Encoding(false);
-        Console.OutputEncoding=new UTF8Encoding(false);
+        if(args is ["--desktop"] or ["--demo"]) {
+            bool trial=args[0]=="--demo";
+            using var single=new System.Threading.Mutex(true,@"Local\"+Bridge.Name+(trial?"-trial":""),out var created);
+            if(!created)return 0;
+            System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
+            System.Windows.Forms.Application.EnableVisualStyles();
+            var app=new MonitorApp(trial);
+            System.Windows.Forms.Application.Run(app);
+            if(trial)Console.WriteLine("Test cover disposed");
+            return 0;
+        }
         if(args.Length>0 && args[0].StartsWith("chrome-extension://",StringComparison.Ordinal)){
             try{return Bridge.Native(args[0]).GetAwaiter().GetResult();}catch{return 5;}
         }

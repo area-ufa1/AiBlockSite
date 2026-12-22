@@ -4,6 +4,7 @@
   const tg=/^(?:www\.)?(t\.me|telegram\.me|telegram\.dog)$/.test(u.hostname);
   if(tg && (u.search||u.hash||!/^\/(?:s\/)?[a-z][a-z0-9_]{3,31}(?:\/\d+)?\/?$/i.test(u.pathname)))return;
   if(!tg && !/^(?:\/|\/(?:search|websearch|images|videos?|find|results|html|lite)(?:\/.*)?)$/.test(u.pathname))return;
+  if(!tg && !u.search && !u.hash)return;
   let waiting=false, stamp=0;
   const style=document.createElement('style');
   style.textContent='html{visibility:hidden!important}';

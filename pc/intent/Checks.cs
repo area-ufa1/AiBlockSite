@@ -24,6 +24,15 @@ internal static class Checks {
             evaluator.Expire(59999); Expect(evaluator.Child==pid,"still warm");
             evaluator.Expire(60000); Expect(evaluator.Child==0,"release");
         }
+        int reads=0;
+        foreach(string label in new[]{"Join Group","Join","Start","Message","Mute","", "Подписаться на бота"}) {
+            Expect(!ChannelUI.Permit(label,false,false),"skip non channel");
+            ChannelUI.ReadIfConfirmed(label,false,false,()=>{reads++;return [];});
+        }
+        Expect(reads==0,"private surface untouched");
+        Expect(ChannelUI.Permit("JOIN CHANNEL",false,true) && ChannelUI.Permit("Подписаться",false,true),"channel only");
+        Expect(!ChannelUI.Permit("JOIN CHANNEL",false,false),"missing history");
+        Expect(ChannelUI.Permit("Mute",true,true) && !ChannelUI.Permit("Mute",false,true),"require extra proof");
         Console.WriteLine("PASS "+count);
     }
 }
