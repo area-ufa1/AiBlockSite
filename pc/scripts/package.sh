@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds pc/dist/: TabGuard/ (the extension + bundled blocklist), install.bat, УСТАНОВКА.txt.
+# Build pc/windows/build.ps1 first. Stage in a fresh directory so old files never ship.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-DIST="$ROOT/pc/dist"
-
-rm -rf "$DIST"
+OUT="$ROOT/pc/dist"
+mkdir -p "$OUT"
+DIST="$(mktemp -d "$OUT/package.XXXXXXXX")"
 mkdir -p "$DIST/TabGuard/blocklists"
 cp -r "$ROOT/pc/extension/." "$DIST/TabGuard/"
 cp "$ROOT/app/src/main/assets/blocklists/adult.txt" "$DIST/TabGuard/blocklists/adult.txt"
@@ -19,8 +19,16 @@ if [ -n "$VERSION" ]; then
   node -e 'const f=process.argv[1],m=JSON.parse(require("fs").readFileSync(f));m.version=process.argv[2];require("fs").writeFileSync(f,JSON.stringify(m,null,2)+"\n")' \
     "$DIST/TabGuard/manifest.json" "$VERSION"
 fi
+mode=""
+if [[ -z "$VERSION" && ! -f "$ROOT/.superpowers/rbx-build/TabGuardRoblox.exe" ]]; then
+  mode="--extension-only"
+fi
+node "$ROOT/pc/scripts/bundle-roblox.mjs" "$DIST" "$mode"
+# Browser smoke tests and the site use the unpacked extension on non-Windows hosts.
+cp -R "$DIST/TabGuard" "$OUT/"
+if [[ "$mode" == "--extension-only" ]]; then exit 0; fi
 if command -v zip >/dev/null 2>&1; then
-  (cd "$DIST" && rm -f TabGuard-PC.zip && zip -qr TabGuard-PC.zip TabGuard install.bat УСТАНОВКА.txt)
+  (cd "$DIST" && zip -qr TabGuard-PC.zip TabGuard Roblox install.bat УСТАНОВКА.txt)
 elif command -v powershell.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
   DIST_WIN="$(cygpath -w "$DIST")"
   powershell.exe -NoProfile -NonInteractive -Command \
@@ -29,4 +37,5 @@ else
   echo "zip or PowerShell is required to create TabGuard-PC.zip" >&2
   exit 1
 fi
-echo "packaged into $DIST"
+cp "$DIST/TabGuard-PC.zip" "$OUT/TabGuard-PC.zip"
+echo "packaged into $OUT/TabGuard-PC.zip"

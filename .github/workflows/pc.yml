@@ -1,0 +1,39 @@
+name: Windows and extension
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    env:
+      TABGUARD_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test extension
+        run: npm.cmd --prefix pc test
+      - name: Build and test desktop component
+        run: |
+          ./pc/windows/build.ps1
+          ./pc/windows/test-install.ps1
+      - name: Package
+        shell: bash
+        run: bash pc/scripts/package.sh
+      - name: Verify extracted release and restore
+        run: ./pc/windows/test-package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tab-guard-extension
+          path: pc/dist/TabGuard-PC.zip
+          if-no-files-found: error

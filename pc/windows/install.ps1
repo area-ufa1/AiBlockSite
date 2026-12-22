@@ -11,7 +11,10 @@ $dest=Join-Path $env:LOCALAPPDATA 'TabGuardRoblox'
 $run='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $hostKey='HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.tabguard.roblox'
 $source=(Resolve-Path "$PSScriptRoot\..\extension").Path
-$exe=(Resolve-Path "$PSScriptRoot\..\..\.superpowers\rbx-build\TabGuardRoblox.exe").Path
+$exe=Join-Path $PSScriptRoot 'TabGuardRoblox.exe'
+if(!(Test-Path -LiteralPath $exe -PathType Leaf)){
+ $exe=(Resolve-Path "$PSScriptRoot\..\..\.superpowers\rbx-build\TabGuardRoblox.exe").Path
+}
 $Extension=(Resolve-Path -LiteralPath $Extension).Path
 $files=@('src\roblox.js','content\roblox.js','src\background.js','manifest.json')
 $utf=[Text.UTF8Encoding]::new($false)
@@ -33,6 +36,10 @@ foreach($name in $files) {
  if(!(Test-Path -LiteralPath "$source\$name")) {throw 'Incomplete build'}
  if($name.EndsWith('roblox.js') -and (Test-Path -LiteralPath "$Extension\$name")) {throw 'File conflict'}
 }
+# Use the same Windows PowerShell as Tray.Stop. Fail before modifying any files.
+$ps=Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$restore=& $ps -NoProfile -NonInteractive -File "$PSScriptRoot\remove.ps1" -CheckOnly
+if($LASTEXITCODE -ne 0 -or $restore -ne 'TabGuard restore ready'){throw 'Cannot run restore script under Windows PowerShell policy'}
 if($CheckOnly){'Preflight OK';return}
 [void][IO.Directory]::CreateDirectory("$dest\backup\src")
 Copy-Item -LiteralPath "$Extension\manifest.json" -Destination "$dest\backup\manifest.json"

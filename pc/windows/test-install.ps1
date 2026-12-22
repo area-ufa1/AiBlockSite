@@ -1,3 +1,4 @@
+param([string]$PackageRoot)
 # Test a disposable extension copy. Replace the OS integration endpoints before invoking either script.
 $ErrorActionPreference='Stop'
 $base=Join-Path $PSScriptRoot '..\..\.superpowers\rbx-build'
@@ -17,12 +18,21 @@ $worker=[IO.File]::ReadAllLines("$source\src\background.js")|Where-Object {$_ -n
 $manifestHash=(Get-FileHash "$extension\manifest.json").Hash
 $workerHash=(Get-FileHash "$extension\src\background.js").Hash
 [IO.File]::WriteAllText("$extension\other.txt","untouched")
-$setup=[IO.File]::ReadAllText("$PSScriptRoot\install.ps1")
+$windowsRoot=$PSScriptRoot
+if($PackageRoot) {
+ $windowsRoot=Join-Path $PackageRoot 'Roblox\windows'
+ Copy-Item -LiteralPath "$PackageRoot\TabGuard\manifest.json" -Destination "$extension\manifest.json" -Force
+ Copy-Item -LiteralPath "$PackageRoot\TabGuard\src\background.js" -Destination "$extension\src\background.js" -Force
+ $manifestHash=(Get-FileHash "$extension\manifest.json").Hash
+ $workerHash=(Get-FileHash "$extension\src\background.js").Hash
+}
+$setup=[IO.File]::ReadAllText("$windowsRoot\install.ps1")
 $setup=$setup.Substring(0,$setup.IndexOf('[void](New-Item -Path $hostKey'))
 $setup=$setup.Replace('$env:LOCALAPPDATA','$temp').Replace('$PSScriptRoot','$windowsRoot').Replace('HKCU:\Software\',"$temp\registry\")
-$windowsRoot=$PSScriptRoot
 if($setup.Contains('HKCU:') -or $setup.Contains('Start-Process')) {throw 'unsafe test fixture'}
 & ([scriptblock]::Create($setup)) -Extension $extension -Id ('a'*32) -Place '999' -Universe '123'
+if(!(Test-Path "$extension\src\roblox.js") -or !(Test-Path "$extension\content\roblox.js") -or
+   'nativeMessaging' -notin ([IO.File]::ReadAllText("$extension\manifest.json")|ConvertFrom-Json).permissions){throw 'Missing installed Roblox rules'}
 $remove=[IO.File]::ReadAllText("$dest\remove.ps1")
 $remove=$remove.Replace('$env:LOCALAPPDATA','$temp')
 $remove=$remove.Substring(0,$remove.IndexOf('$run='))+$remove.Substring($remove.IndexOf('foreach($name in $names) {',$remove.IndexOf('$run=')))

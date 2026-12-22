@@ -1,4 +1,5 @@
-param([int]$TrayPid=0)
+param([int]$TrayPid=0,[switch]$CheckOnly)
+if($CheckOnly){ 'TabGuard restore ready'; return }
 $ErrorActionPreference='Stop'
 $dest=Join-Path $env:LOCALAPPDATA 'TabGuardRoblox'
 if($PSScriptRoot -ne $dest) {throw 'Use installed copy only'}
