@@ -31,7 +31,8 @@
     "tabs",
     "webNavigation",
     "offscreen",
-    "clipboardWrite"
+    "clipboardWrite",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "https://kanban.unit-urfu.ru/*"
@@ -73,6 +74,18 @@
         "content/chatgpt-handoff.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://www.roblox.com/*",
+        "*://roblox.com/*",
+        "*://m.roblox.com/*"
+      ],
+      "js": [
+        "src/roblox.js",
+        "content/roblox.js"
+      ],
+      "run_at": "document_start"
     }
   ],
   "minimum_chrome_version": "111"

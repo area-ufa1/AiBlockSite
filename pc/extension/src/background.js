@@ -11,6 +11,9 @@ import { fetchKanbanContext, createKanbanFocusSession } from './kanban/client.js
 import { kanbanContextForPrompt } from './kanban/context.js';
 import { createHandoffStore } from './handoff.js';
 
+import './roblox.js'; // RobloxGuard
+const {site, route, bridge} = globalThis.TabGuardRoblox; // RobloxGuard
+const robloxRules = bridge(chrome); // RobloxGuard
 const store = createStore(chrome.storage.local);
 const bundled = createBundledLoader((name) =>
   fetch(chrome.runtime.getURL(`blocklists/${name}.txt`)).then((r) => {
@@ -49,6 +52,7 @@ async function check(tabId, url, title, genre = null) {
   checksInFlight.add(tabId);
   try {
     if (!url || !/^https?:/i.test(url)) return;
+    if (site(url) && route(url,await robloxRules()) === 'block') return; // RobloxGuard
     const { categories } = await store.getState();
     const bundledDomains = await bundledFor(categories);
     const bundledKeywords = await bundledKeywordsFor(categories);
@@ -148,6 +152,10 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 // The YouTube content script reports the category of the video the tab is showing.
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === 'roblox-policy' && site(sender.url)) { // RobloxGuard
+    robloxRules().then(sendResponse,()=>sendResponse(null)); // RobloxGuard
+    return true; // RobloxGuard
+  } // RobloxGuard
   if (message?.type === 'youtube-genre' && sender.tab?.id !== undefined) {
     check(sender.tab.id, sender.tab.url, sender.tab.title ?? null, String(message.genre));
     return false;
