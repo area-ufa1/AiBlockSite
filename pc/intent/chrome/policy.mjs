@@ -41,8 +41,11 @@ export function quick(text) {
   const s=text.normalize('NFKC').toLowerCase().replace(/[\p{Cf}\p{Mn}]/gu,'').replaceAll('ё','е');
   if(/^(?:как (?:высушить|помыть|искупать) )?(?:мокрая |мокрую )?(?:кошка|кошку|котенка|котенок|киска|киску)(?: после (?:дождя|купания|ванны))?[.!?]?$/u.test(s))return false;
   if(/^(?:секс|xxx|porn)$/u.test(s.trim()))return true;
+  // Only allow spaced spellings from a word boundary. "ткани мебели" spans two unrelated words.
+  const words=s.replace(/[^\p{L}\p{N}]+/gu,' ');
+  if(/[аa][нn][иi][мm][еэe3]|アニメ|(?:^| )(?:[аa] ?[нn] ?[иi] ?[мm] ?[еэe3]|(?:хент|hent)(?: |$))/u.test(words))return true;
   const t=s.replace(/[^\p{L}\p{N}]/gu,'');
-  const bad=/(?:мокрая|мокрую|влажная|влажную|тян(?:ка|ки|очка)?)(?:киск[аиу]|кисочк|пис(?:ечк|ьк|к)|эро)|(?:хент(?:ай)?|эро|hent|ero)(?:манг|аниме|тгк|mang|anime|tgk)|порно|pornhub|хентай|hentai|nsfw|storyengine|сториэнджин/u;
+  const bad=/(?:мокрая|мокрую|влажная|влажную|тян(?:ка|ки|очка)?)(?:киск[аиу]|кисочк|пис(?:ечк|ьк|к)|эро)|(?:хент(?:ай)?|эро|hent|ero)(?:манг|тгк|mang|tgk)|порно|pornhub|хентай|hentai|nsfw|storyengine|сториэнджин/u;
   if(bad.test(t)||bad.test(t.replace(/[abcehkmoptxy03]/g,c=>'авсенкмортхуоз'['abcehkmoptxy03'.indexOf(c)])))return true;
   if(!s || /^[\p{L}\p{N}]{1,5}$/u.test(s))return false;
   return null;

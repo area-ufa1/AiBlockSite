@@ -56,7 +56,7 @@ test('Telegram preview limits reads to enabled channels, prioritizes requested p
    };
    const chrome={storage:{local:{get:async()=>({categories:[{id:'porn',enabled}]})}},
      runtime:{sendMessage:async m=>{request=m;return {block:false};}}};
-   runInNewContext(source,{URL,location:{href:'https://t.me/s/example_news/42?single'},document,chrome,addEventListener(){},setTimeout(){},clearTimeout(){}});
+   runInNewContext(source,{channelPath,URL,location:{href:'https://t.me/s/example_news/42?single'},document,chrome,addEventListener(){},setTimeout(){},clearTimeout(){}});
    await new Promise(setImmediate);
    if(!enabled || label==='@user') {assert.equal(reads,0);assert.equal(request,undefined);}
    else assert.equal(request.lines[0],target.textContent);
@@ -115,12 +115,12 @@ async function simulateGoogle(href,enabled=true){
  const chrome={extension:{inIncognitoContext:true},storage:{local:{get:async()=>({categories:[{id:'porn',enabled}]})}},
   runtime:{sendMessage:async()=>{throw Error('background unavailable')}}};
  const source=readFileSync(new URL('../intent/chrome/watch.js',import.meta.url),'utf8');
- runInNewContext(source,{URL,URLSearchParams,chrome,location,document,quick,query,searchPage,
+ runInNewContext(source,{channelPath,URL,URLSearchParams,chrome,location,document,quick,query,searchPage,
   setTimeout(){},clearTimeout(){},addEventListener:(key,f)=>listeners[key]=f});
  await new Promise(setImmediate);
- function click(text='Новости',kind='click',href='https://t.me/example_news'){
+ function click(text='Новости',kind='click',href='https://t.me/example_news',plain=false){
   let stopped=false;
-  const link={href,hostname:new URL(href).hostname,protocol:new URL(href).protocol,querySelector:()=>({textContent:text}),textContent:text};
+  const link={href,hostname:new URL(href).hostname,protocol:new URL(href).protocol,querySelector:()=>plain?null:{textContent:text},innerText:text,textContent:text};
   listeners[kind]?.({type:kind,target:{closest:()=>link},preventDefault(){stopped=true},stopImmediatePropagation(){}});
   return stopped;
  }
@@ -157,4 +157,49 @@ test('Google redirect links to Telegram cannot bypass the heading check',async()
    assert.equal(view.click('хентай тгк',kind,wrapper+encodeURIComponent('https://t.me/example_news')),true);
   }
  }
+});
+test('anime and the reported channel are stopped offline in searches, public previews and Google links',async()=>{
+ const name='Вкусные Анимешки';
+ const lookup=q=>'https://www.google.com/search?'+new URLSearchParams({q,safe:'active'});
+ for(const q of ['вкусные анимешки тгк',name,'ВКУСНЫЕ 🍒 АНИМЕШКИ','вкycныe_ани-ме-шки','vkusnye_animeshki','вкусные анимэшки телеграм',"аниме","анимешки тгк","анимэ","аниме про еду","вкусные блюда из аниме","Anime","anime_news","Aнимe","а n i m е","аним3","アニメ","анемия аниме","аниме или хентай","хент тгк","хент","hent","ан-им-е","смотретьаниме","аниме тгк"]){
+   assert.equal(quick(query(lookup(q))),true,q);
+   const view=await simulateGoogle(lookup(q));
+   assert.deepEqual(view.replaced,['about:blank']);
+ }
+ const result=await simulateGoogle(lookup('новости тгк'));
+ assert.deepEqual(result.replaced,[]);
+ assert.equal(result.click('Канал новостей'),false);
+ assert.equal(result.click(name,'click','https://www.google.com/url?q=https%3A%2F%2Ft.me%2F%2Bexample'),true);
+ const plain=await simulateGoogle(lookup('новости тгк'));
+ assert.equal(plain.click(name,'click','https://t.me/example_channel',true),true);
+ const lines=channelPreview('100 subscribers',()=>[name]);
+ assert.equal(await review(lines,{enabled:true,valid:()=>true,classify:async()=>false}),true);
+ const disabled=await simulateGoogle(lookup(name),false);
+ assert.deepEqual(disabled.replaced,[]);
+ for(const q of ["вкусные рецепты тгк","анимация в Roblox","анимировать персонажа","анемия","animation tutorial","на грани между","ткани мебели","ткани медицинские","ткани_мебели","манга тгк"]){
+   assert.notEqual(quick(q),true,q);
+   assert.deepEqual((await simulateGoogle(lookup(q))).replaced,[]);
+ }
+});
+test('skip bots and service paths before looking for subscribers or reading content',()=>{
+ const source=readFileSync(new URL('../intent/chrome/watch.js',import.meta.url),'utf8');
+ for(const path of ['news_bot','share','joinchat','+example','news?text=private']){
+   let accessed=false;
+   const document=new Proxy({},{get(){accessed=true;return ()=>({});}});
+   runInNewContext(source,{channelPath,URL,location:{href:'https://t.me/'+path},document,addEventListener(){}});
+   assert.equal(accessed,false,path);
+ }
+});
+test('confirmed preview of a known channel is stopped even with no worker',async()=>{
+ const source=readFileSync(new URL('../intent/chrome/watch.js',import.meta.url),'utf8');
+ const replaced=[];
+ const location={href:'https://t.me/example_channel',replace:url=>replaced.push(url)};
+ const document={readyState:'complete',createElement:()=>({remove(){}}),
+   querySelector:s=>s==='.tgme_page_extra'?{textContent:'10 подписчиков'}:null,
+   querySelectorAll:()=>[{textContent:'Вкусные Анимешки',closest:()=>null}]};
+ const chrome={extension:{inIncognitoContext:true},storage:{local:{get:async()=>({categories:[{id:'porn',enabled:true}]})}},
+   runtime:{sendMessage:async()=>{throw Error('unavailable')}}};
+ runInNewContext(source,{channelPath,URL,URLSearchParams,quick,query,searchPage,chrome,location,document,addEventListener(){},setTimeout(){},clearTimeout(){}});
+ await new Promise(setImmediate);
+ assert.deepEqual(replaced,['about:blank']);
 });
