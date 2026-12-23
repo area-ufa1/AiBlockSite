@@ -2,7 +2,7 @@
 (async () => {
   const u=new URL(location.href);
   const tg=/^(?:www\.)?(t\.me|telegram\.me|telegram\.dog)$/.test(u.hostname);
-  if(tg && ([...u.searchParams].some(([k,v])=>!/^(single|embed|mode|t)$/.test(k)||!/^\d{0,8}$/.test(v))||u.hash||!/^\/(?:s\/)?[a-z][a-z0-9_]{3,31}(?:\/\d+)?\/?$/i.test(u.pathname)))return;
+  if(tg && !channelPath(location.href))return;
   if(!tg && !/^(?:\/|\/(?:search|websearch|images|videos?|find|results|html|lite)(?:\/.*)?)$/.test(u.pathname))return;
   const google=/(^|\.)google\./.test(u.hostname);
   if(!tg && !google && !u.search && !u.hash)return;
@@ -40,7 +40,7 @@
       if(link && searchPage(location.href)){
         const telegram=telegramResult(link);
         // Only the public result heading, never the destination payload or editor.
-        const heading=telegram?link.querySelector('h3')?.textContent:'';
+        const heading=telegram && !link.isContentEditable?(link.querySelector('h3')?.textContent || link.innerText):'';
         if(unsafeSearch() || (heading && quick(heading.slice(0,512))===true)){
           e.preventDefault();e.stopImmediatePropagation();stopPage();return;
         }
@@ -79,6 +79,7 @@
       message.lines=[...new Set([...selected,...document.querySelectorAll('.tgme_page_title,.tgme_page_description,.tgme_channel_info_header_title,.tgme_channel_info_description,.tgme_widget_message_text')])]
         .filter(e=>!e.closest('.tgme_widget_message_reply,.tgme_widget_message_forwarded_from')).slice(0,5)
         .map(e=>e.textContent.trim().slice(0,1000)).filter(Boolean);
+      if(chrome.extension?.inIncognitoContext && message.lines.some(line=>quick(line)===true)){stopPage();return;}
     }
     hold();
     const timer=setTimeout(()=>{if(seq===stamp)release();},6500);

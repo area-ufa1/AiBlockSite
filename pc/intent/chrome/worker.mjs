@@ -33,6 +33,8 @@ export function installIntent(store) {
     try {
       const local='https://www.google.com/search?q=';
       if(await decide(local,[query(local+encodeURIComponent('мокрая киска тгк'))]) &&
+         await decide(local,[query(local+encodeURIComponent('вкусные анимешки тгк'))]) &&
+         await decide(local,['anime']) &&
          !(await decide(local,['хендай'])) &&
          await decide(local,channelPreview('123 subscribers',()=>['хент манга тгк'])) &&
          await classify(['эротика канал'])) await classify(['проверка фильтра поиска']);
