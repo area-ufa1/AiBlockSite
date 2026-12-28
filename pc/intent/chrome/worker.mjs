@@ -15,10 +15,13 @@ export async function localBlock(tabId,url) {
     return true;
   } catch { return false; }
 }
-function storyEngine(url) {
+const serviceDomains=['storyengine.live','x.com','twitter.com'];
+const servicePatterns=serviceDomains.flatMap(domain=>['*://*.'+domain+'/*','*://*.'+domain+'./*']);
+function blockedService(url) {
   try {
     const {protocol,hostname}=new URL(url);
-    return /^https?:$/.test(protocol) && /(?:^|\.)storyengine\.live\.?$/.test(hostname);
+    const host=hostname.replace(/\.$/,'');
+    return /^https?:$/.test(protocol) && serviceDomains.some(domain=>host===domain || host.endsWith('.'+domain));
   } catch {return false;}
 }
 export function installIntent(store) {
@@ -39,19 +42,20 @@ export function installIntent(store) {
   }
   // A bookmark or direct link has no search term. Retry on commit if the pending URL isn't visible yet.
   chrome.webNavigation.onBeforeNavigate?.addListener(d=>{
-    if(d.frameId===0 && storyEngine(d.url))blockService(d.tabId,d.url).catch(()=>{});
+    if(d.frameId===0 && blockedService(d.url))blockService(d.tabId,d.url).catch(()=>{});
   });
   chrome.runtime.onInstalled.addListener(async()=>{
     try {
-      const tabs=await chrome.tabs.query({url:['*://*.storyengine.live/*','*://*.storyengine.live./*']});
-      for(const tab of tabs)if(storyEngine(tab.url))await blockService(tab.id,tab.url);
+      const tabs=await chrome.tabs.query({url:servicePatterns});
+      for(const tab of tabs)if(blockedService(tab.url))await blockService(tab.id,tab.url);
     } catch { /* The tab may have closed during reload. */ }
   });
   // Offline smoke check on reload. Synthetic fixtures only, no actual navigation.
   chrome.runtime.onInstalled.addListener(async()=>{
     try {
       const local='https://www.google.com/search?q=';
-      if(storyEngine('https://storyengine.live/chat') && await decide(local,[query(local+encodeURIComponent('мокрая киска тгк'))]) &&
+      if(blockedService('https://storyengine.live/chat') && blockedService('https://x.com/home') &&
+         await decide(local,[query(local+encodeURIComponent('мокрая киска тгк'))]) &&
          await decide(local,[query(local+encodeURIComponent('вкусные анимешки тгк'))]) &&
          await decide(local,['anime']) &&
          !(await decide(local,['хендай'])) &&
@@ -60,7 +64,7 @@ export function installIntent(store) {
     } catch { /* No host on a non-configured PC. */ }
   });
   async function inspect(id,url) {
-    if(storyEngine(url))return blockService(id,url);
+    if(blockedService(url))return blockService(id,url);
     const term=query(url);
     if(term && await decide(url,[term]))await localBlock(id,url);
   }

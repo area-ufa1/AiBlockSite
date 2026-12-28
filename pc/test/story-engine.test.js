@@ -12,7 +12,13 @@ async function navigate(url,{incognito=true,enabled=true,frameId=0,pendingUrl,ev
   globalThis.chrome={
     webNavigation,
     tabs:{
-      query:async({url:patterns})=>patterns.includes('*://*.storyengine.live/*')?[{id:21,url}]:[],
+      query:async({url:patterns})=>{
+        const host=new URL(url).hostname;
+        return patterns.some(pattern=>{
+          const domain=pattern.slice('*://*.'.length,-2);
+          return host===domain || host.endsWith('.'+domain);
+        })?[{id:21,url}]:[];
+      },
       get:async()=>({url,incognito,pendingUrl}),
       update:async(id,change)=>redirects.push([id,change.url])
     },
@@ -56,4 +62,27 @@ test('Story Engine protection only applies to a current top-level target with pr
 test('extension reload also protects an existing Story Engine tab',async()=>{
   assert.deepEqual(await navigate('https://storyengine.live/chat',{event:'reload'}),[[21,'about:blank']]);
   assert.deepEqual(await navigate('https://storyengine.live/chat',{event:'reload',enabled:false}),[]);
+});
+test('X and Twitter are blocked by hostname alone in ordinary and private tabs',async()=>{
+  for(const url of ['https://x.com/','https://x.com/home','http://mobile.X.com:8080/i/status/1',
+    'https://twitter.com/','https://www.twitter.com./name/status/42','https://x.com./explore']){
+    assert.deepEqual(await navigate(url),[[21,'about:blank']],url);
+    assert.deepEqual(await navigate(url,{incognito:false}),[[21,'chrome-extension://test/intent/blocked.html']],url);
+  }
+});
+test('X and Twitter are also stopped on reload, direct links and internal navigation',async()=>{
+  for(const url of ['https://x.com/home','https://mobile.twitter.com/','https://www.x.com./']){
+    for(const event of ['reload','onBeforeNavigate','onHistoryStateUpdated','onReferenceFragmentUpdated']){
+      assert.deepEqual(await navigate(url,{event}),[[21,'about:blank']],url+' '+event);
+    }
+  }
+});
+test('X rule spares lookalikes, disabled protection, other tabs and subframes',async()=>{
+  for(const url of ['https://roblox.com/','https://www.roblox.com/games/1','https://example.org/x.com',
+    'https://x.com.example.org/','https://x.com@safe.test/','https://nottwitter.com/','https://example.org/?next=twitter.com']){
+    assert.deepEqual(await navigate(url),[],url);
+  }
+  for(const opts of [{enabled:false},{event:'reload',enabled:false},{frameId:1},{pendingUrl:'https://example.org/'}]){
+    assert.deepEqual(await navigate('https://x.com/home',opts),[]);
+  }
 });
