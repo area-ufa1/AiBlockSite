@@ -7,6 +7,24 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ScreenCheckTest {
+    @Test fun sameWindowAndTextInADifferentFieldStartsANewDeadline() = runTest {
+        val check = ScreenCheck<String>(this)
+        val tab = TabSnapshot("org.telegram.messenger", null, null, 10)
+        val hits = mutableListOf<String>()
+        fun submit(field: String) = check.submit(tab, "18+", source = field) {
+            delay(700)
+            hits.add(field)
+        }
+        submit("A")
+        delay(699)
+        submit("B")
+        delay(2)
+        assertEquals(emptyList<String>(), hits)
+        submit("B")
+        delay(699)
+        assertEquals(listOf("B"), hits)
+    }
+
     @Test fun identicalEventsDoNotStarveChecksAndNewScreensCancelStaleWork() = runTest {
         val check = ScreenCheck<String>(this)
         val tab = TabSnapshot("app", null, null, 10)

@@ -21,7 +21,9 @@
     location.replace('about:blank');
   }
   function unsafeSearch(){
-    return !tg && enabled && quick(query(location.href))===true;
+    if(tg || !enabled)return false;
+    const term=query(location.href);
+    return isNudSearch(term) || quick(term)===true;
   }
   function telegramResult(link){
     try{
@@ -74,21 +76,30 @@
       // Only fixed subscriber counters. Never read profile text until a broadcast is established.
       message.label=subscribers();
       if(!message.label){release();return;}
+      const heading=document.querySelector('.tgme_page_title,.tgme_channel_info_header_title');
+      message.telegramTitle=previewText((heading?.textContent||'').slice(0,512)).slice(0,512);
       const post=/^\/(?:s\/)?([a-z0-9_]+\/\d+)\/?$/i.exec(u.pathname)?.[1];
       const selected=post?[...document.querySelectorAll('.tgme_widget_message[data-post="'+post+'" i] .tgme_widget_message_text')]:[];
-      message.lines=[...new Set([...selected,...document.querySelectorAll('.tgme_page_title,.tgme_page_description,.tgme_channel_info_header_title,.tgme_channel_info_description,.tgme_widget_message_text')])]
+      message.lines=[...new Set([...selected,...document.querySelectorAll('.tgme_page_description,.tgme_channel_info_description,.tgme_widget_message_text')])]
         .filter(e=>!e.closest('.tgme_widget_message_reply,.tgme_widget_message_forwarded_from')).slice(0,5)
-        .map(e=>e.textContent.trim().slice(0,1000)).filter(Boolean);
-      if(chrome.extension?.inIncognitoContext && message.lines.some(line=>quick(line)===true)){stopPage();return;}
+        .map(e=>previewText(e.textContent.slice(0,1000)).slice(0,1000)).filter(Boolean);
+      if(chrome.extension?.inIncognitoContext && (markedTitle(message.telegramTitle) ||
+          [message.telegramTitle,...message.lines].some(line=>quick(line)===true))){stopPage();return;}
     }
     hold();
-    const timer=setTimeout(()=>{if(seq===stamp)release();},6500);
+    function unavailable(){
+      if(seq!==stamp)return;
+      if(!tg && enabled && current===location.href && isNudSearch(query(current)))stopPage();
+      else release();
+    }
+    const timer=setTimeout(unavailable,6500);
     try{
       const answer=await chrome.runtime.sendMessage(message);
       if(seq!==stamp)return;
-      if(!answer?.block || location.href!==current)release();
+      if(!answer)unavailable();
+      else if(!answer.block || location.href!==current)release();
       else if(chrome.extension?.inIncognitoContext)stopPage();
-    }catch{if(seq===stamp)release();}
+    }catch{unavailable();}
     finally{if(!waiting)clearTimeout(timer);}
   }
   if(tg && document.readyState==='loading'){
@@ -110,7 +121,11 @@
     setTimeout(()=>{observer.disconnect();if(!stamp)release();},4500);
   } else check();
   if(google){
-    const recheck=()=>{if(unsafeSearch() && chrome.extension?.inIncognitoContext)stopPage();};
+    const recheck=()=>{
+      if(!enabled)return;
+      if(chrome.extension?.inIncognitoContext){if(unsafeSearch())stopPage();}
+      else if(isNudSearch(query(location.href)))check();
+    };
     addEventListener('hashchange',recheck);
     globalThis.navigation?.addEventListener('currententrychange',recheck);
   }

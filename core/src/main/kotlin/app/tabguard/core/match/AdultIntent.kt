@@ -1,5 +1,6 @@
 package app.tabguard.core.match
 
+import app.tabguard.core.text.extractHost
 import app.tabguard.core.text.tokenize
 import java.net.URLDecoder
 import java.text.Normalizer
@@ -30,9 +31,11 @@ internal object AdultIntent {
         setOf("dlyavzroslyh", "dlyavzroslyx", "foradults", "r18", "18plus", "epo")
     private const val LIMIT = 8192
 
+    private val serviceHosts = setOf("storyengine.live", "betterwaifu.art", "betterwaifu.com")
+
     fun serviceHost(host: String?): Boolean {
         val name = host?.trimEnd('.') ?: return false
-        return name == "storyengine.live" || name.endsWith(".storyengine.live")
+        return serviceHosts.any { name == it || name.endsWith(".$it") }
     }
 
     fun telegram(host: String?) = host != null && listOf("t.me", "telegram.me", "telegram.org", "telegram.dog")
@@ -59,7 +62,7 @@ internal object AdultIntent {
         }
         if ('?' !in bounded && '#' !in bounded) return@sequence
         if (!searchRoute.containsMatchIn(path.lowercase()) &&
-            !(path.isEmpty() && host != null && searchHome.matches(host))) return@sequence
+            !(path.isEmpty() && host != null && (searchHome.matches(host) || google.matches(host)))) return@sequence
         for (part in bounded.splitToSequence('?', '&', '#')) {
             if (part.substringBefore('=').lowercase() !in names) continue
             val term = decode(part.substringAfter('=', "").replace('+', ' '))
@@ -98,6 +101,91 @@ internal object AdultIntent {
             word.length < target.length -> word.substring(i) == target.substring(i + 1)
             else -> word.substring(i + 1) == target.substring(i)
         }
+    }
+
+    // A provider may serve thumbnails without navigating to the blocked domain.
+    private val namedService = Regex(
+        """(?<![\p{L}\p{N}])(?:b[eе3]tt[eе3]r|б[еэ]тт?[еэ]р)[^\p{L}\p{N}]*(?:wa[iіи]fu|вайфу)(?![\p{L}\p{N}])"""
+    )
+
+    fun namedSearchService(value: String, editing: Boolean = false): Boolean {
+        if (value.length < 9) return false
+        val clean = Normalizer.normalize(stripDraft(value.take(LIMIT)), Normalizer.Form.NFKC)
+            .lowercase().replace(invisible, "")
+        val hit = namedService.find(clean) ?: return false
+        // Wait until a separator or the existing typing pause before treating a suffix as complete.
+        return !editing || hit.range.last < clean.lastIndex
+    }
+
+    private val google = Regex("""(?:(?:images|m)\.)?google\.(?:com|ru|de|kz|by|co\.uk|com\.tr)""")
+    private val providers = setOf("yandex.ru", "yandex.com", "yandex.by", "yandex.kz", "yandex.uz",
+        "ya.ru", "bing.com", "duckduckgo.com", "search.brave.com", "search.yahoo.com", "ecosia.org")
+    private val googleTitle = Regex("""\s+[-–—]\s+(?:Google Search|Google Images|Поиск в Google|Google Картинки)$""",
+        RegexOption.IGNORE_CASE)
+    private val imageRoute = Regex("""(?:[?&#](?:udm=2|tbm=isch)(?:[&#]|$)|/images(?:[/?#]|$))""")
+    private val visual = setOf("art", "fanart", "pics", "images", "image", "pictures", "wallpaper",
+        "фото", "арт", "картинки", "обои")
+    private val language = setOf("meaning", "translate", "translation", "перевод", "значение", "словарь",
+        "abbreviation", "определение", "аббревиатура", "acronym", "definition", "расшифровка", "traduzione", "quando", "come", "dove", "perché", "ancora")
+
+    fun searchProvider(host: String) = google.matches(host) || host in providers
+
+    fun imageSearch(host: String?, address: String) =
+        host?.startsWith("images.") == true || imageRoute.containsMatchIn(address.take(LIMIT))
+
+    // Some results show just the host. Don't let an old title override a newer query in the URL.
+    fun googleTitleShortcut(host: String, address: String, title: String): Boolean {
+        if (!google.matches(host) || '#' in address || address.length > LIMIT) return false
+        if ('?' in address) {
+            val params = address.substringAfter('?').split('&')
+            if (params.none { it == "udm=2" || it == "tbm=isch" } ||
+                params.any { it != "udm=2" && it != "tbm=isch" && it != "safe=active" }) return false
+        }
+        val path = address.substringBefore('?').substringAfter("://").substringAfter('/', "").trimEnd('/')
+        if (path.isNotEmpty() && path != "search") return false
+        val suffix = googleTitle.find(title) ?: return false
+        return matchesSearchShortcut(title.take(suffix.range.first),
+            imageSearch(host, address) || suffix.value.endsWith("Images", true) || suffix.value.endsWith("Картинки", true))
+    }
+
+    // NUD is also a networking acronym. Keep it out of the global prefix and Telegram rules.
+    private val networkTerms = setOf("linux", "network", "kernel", "neighbor", "neighbour", "netlink",
+        "protocol", "timer", "timeout", "протокол", "таймер", "сеть",
+        "ndp", "state", "states", "status", "failed", "reachable", "stale", "probe", "состояние",
+        "incomplete", "delay", "permanent", "noarp", "none")
+
+    /** Only after the typing pause, and only for plain text in a native browser field. */
+    fun matchesPausedSearch(value: String): Boolean =
+        compactSearch(value, images = false, submitted = false)
+
+    /** A compact submitted search, never a draft, generic title, channel name or URL path. */
+    fun matchesSearchShortcut(value: String, images: Boolean = false): Boolean =
+        namedSearchService(value) || compactSearch(value, images, submitted = true)
+
+    private fun compactSearch(value: String, images: Boolean, submitted: Boolean): Boolean {
+        if (value.length !in 6..128 || value.any { it in "/?#@:=&" }) return false
+        val clean = Normalizer.normalize(value, Normalizer.Form.NFKC).replace(invisible, "")
+        val words = tokenize(clean)
+        if (words.size !in 2..7) return false
+        // Keep name boundaries. Join only a separated cue, not arbitrary pieces of a longer word.
+        val parts = words.filterNot { it in visual }
+        val hasVisual = words.size != parts.size
+        fun isCue(text: String, name: String? = null): Boolean {
+            val cue = fold(text)
+            if (cue == "nud") return name !in networkTerms && extractHost(clean) == null
+            return submitted && cue in short
+        }
+        if (parts.size == 1 && hasVisual) return isCue(parts.single())
+        if (parts.size !in 2..6) return false
+        fun pair(name: String, cue: List<String>): Boolean {
+            if (name.length !in 3..40 || !name.all(Char::isLetter) || name in language) return false
+            if (cue.size > 1 && cue.any { it.length != 1 }) return false
+            return isCue(cue.joinToString(""), name)
+        }
+        if (pair(parts.first(), parts.drop(1))) return true
+        // "ero" also starts ordinary Italian phrases. Require visual context in this order.
+        if (!images && !hasVisual && parts.first() == "ero") return false
+        return pair(parts.last(), parts.dropLast(1))
     }
 
     fun matches(value: String): Boolean {

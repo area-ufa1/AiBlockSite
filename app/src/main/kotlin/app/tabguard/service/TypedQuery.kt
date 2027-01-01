@@ -24,5 +24,5 @@ internal suspend fun checkTypedQuery(
     if (telegram == null && draft.length <= 5 && draft.all(Char::isLetter)) return null
 
     delay(TYPING_PAUSE_MS)
-    return if (telegram != null) telegram.match(rules, model) else model.input(pkg, query, rules)
+    return if (telegram != null) telegram.matchPausedQuery(rules, model) else model.input(pkg, query, rules)
 }

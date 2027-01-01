@@ -20,6 +20,25 @@ static class Bridge {
     }
     internal static string Name=>"TabGuardIntent-v1-"+WindowsIdentity.GetCurrent().User!.Value;
     internal static bool Valid(string[]? lines)=>lines is {Length:>0 and <=10} && lines.All(x=>x is {Length:>0 and <=4096});
+    // Legacy browser searches use an array on the local pipe. Only a confirmed channel
+    // sends an object with an explicit title, which can be empty on some public previews.
+    internal static (bool block,bool ready) Dispatch(Evaluator evaluator,byte[] message) {
+        using var packet=JsonDocument.Parse(message);
+        var root=packet.RootElement;
+        if(root.ValueKind==JsonValueKind.Array) {
+            var lines=root.Deserialize<string[]>();
+            return Valid(lines)?evaluator.Evaluate(lines!):(false,false);
+        }
+        if(root.ValueKind!=JsonValueKind.Object ||
+           !root.TryGetProperty("telegramTitle",out var heading) || heading.ValueKind!=JsonValueKind.String ||
+           heading.GetString() is not {Length:<=512} title ||
+           !root.TryGetProperty("lines",out var parts) || parts.ValueKind!=JsonValueKind.Array)return (false,false);
+        var rows=parts.Deserialize<string[]>();
+        if(!Valid(rows))return (false,false);
+        if(TelegramSearch.Known(rows![0]))return (true,true);
+        return evaluator.EvaluateTelegram(title,rows);
+    }
+
     static async Task<byte[]> Read(Stream s,CancellationToken ct){
         byte[] size=new byte[4];await s.ReadExactlyAsync(size,ct);
         var length=BinaryPrimitives.ReadInt32LittleEndian(size);
@@ -38,9 +57,7 @@ static class Bridge {
                 await server.WaitForConnectionAsync(stop);
                 if(!GetNamedPipeClientProcessId(server.SafePipeHandle,out int pid)||!Local(pid)) continue;
                 using var timeout=new CancellationTokenSource(8000);
-                var lines=JsonSerializer.Deserialize<string[]>(await Read(server,timeout.Token));
-                if(!Valid(lines)) continue;
-                var (block,ready)=e.Evaluate(lines!);
+                var (block,ready)=Dispatch(e,await Read(server,timeout.Token));
                 await Write(server,JsonSerializer.SerializeToUtf8Bytes(new {block,ready}),timeout.Token);
             }catch(OperationCanceledException)when(stop.IsCancellationRequested){return;}
             catch{await Task.Delay(100);}
@@ -57,7 +74,10 @@ static class Bridge {
         using var p=new NamedPipeClientStream(".",Name,PipeDirection.InOut,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
         await p.ConnectAsync(2200,ct);
         if(!GetNamedPipeServerProcessId(p.SafePipeHandle,out int pid)||!Local(pid))return 4;
-        await Write(p,JsonSerializer.SerializeToUtf8Bytes(request),ct);
+        if(envelope.RootElement.TryGetProperty("telegramTitle",out var heading)) {
+            if(heading.ValueKind!=JsonValueKind.String || heading.GetString() is not {Length:<=512} title)return 3;
+            await Write(p,JsonSerializer.SerializeToUtf8Bytes(new{lines=request,telegramTitle=title}),ct);
+        }else await Write(p,JsonSerializer.SerializeToUtf8Bytes(request),ct);
         var result=await Read(p,ct);
         await Write(Console.OpenStandardOutput(),result,ct);
         if(request is ["проверка фильтра поиска"]) {

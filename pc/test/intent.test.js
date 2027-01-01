@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {query,channelPath,quick,channelPreview,active,review} from '../intent/chrome/policy.mjs';
+import {query,channelPath,quick,channelPreview,active,review,isNudSearch,previewText,markedTitle} from '../intent/chrome/policy.mjs';
 const target='мокрая киска тгк';
 test('decode search terms on known providers only',()=>{
  for (const prefix of ['https://www.google.com/search?q=','https://yandex.ru/search/?text=','https://ya.ru/search?text=','https://bing.com/search?q=','https://duckduckgo.com/?q=']) {
@@ -56,7 +56,7 @@ test('Telegram preview limits reads to enabled channels, prioritizes requested p
    };
    const chrome={storage:{local:{get:async()=>({categories:[{id:'porn',enabled}]})}},
      runtime:{sendMessage:async m=>{request=m;return {block:false};}}};
-   runInNewContext(source,{channelPath,URL,location:{href:'https://t.me/s/example_news/42?single'},document,chrome,addEventListener(){},setTimeout(){},clearTimeout(){}});
+   runInNewContext(source,{channelPath,previewText,markedTitle,URL,location:{href:'https://t.me/s/example_news/42?single'},document,chrome,addEventListener(){},setTimeout(){},clearTimeout(){}});
    await new Promise(setImmediate);
    if(!enabled || label==='@user') {assert.equal(reads,0);assert.equal(request,undefined);}
    else assert.equal(request.lines[0],target.textContent);
@@ -69,12 +69,15 @@ test('Chrome receives a native message object, never a bare array',async()=>{
  const sent=[];
  globalThis.chrome={runtime:{
     onInstalled:{addListener(cb){smoke=cb}},onMessage:event,
-    sendNativeMessage:async(host,data)=>{sent.push([host,data]); return {block:sent.length===2,ready:true}}
+    sendNativeMessage:async(host,data)=>{sent.push([host,data]); return {block:sent.length===2||data.lines.includes('приват 🔞'),ready:true}}
  },webNavigation:{onCommitted:event,onHistoryStateUpdated:event}};
  try{
   installIntent({getState:async()=>({categories:[{id:'porn',enabled:true}]})});
   await smoke();
-  assert.deepEqual(sent,[['com.tabguard.intent',{lines:['хендай']}],['com.tabguard.intent',{lines:['эротика канал']}],['com.tabguard.intent',{lines:['проверка фильтра поиска']}]]);
+  assert.deepEqual(sent,[['com.tabguard.intent',{lines:['хендай']}],['com.tabguard.intent',{lines:['эротика канал']}],
+    ['com.tabguard.intent',{lines:['tgqacheckq87','приват 🔞'],telegramTitle:'Новости'}],
+    ['com.tabguard.intent',{lines:['tgqacheckq87','Фильм 18+'],telegramTitle:'Новости'}],
+    ['com.tabguard.intent',{lines:['проверка фильтра поиска']}]]);
  }finally{delete globalThis.chrome}
 });
 test('Telegram drafts in an otherwise valid search never go to legacy handoff',async()=>{
@@ -108,14 +111,14 @@ test('incognito cannot display a spanning extension page, normal tabs still use 
   assert.deepEqual(calls,['about:blank',ext]);
  }finally{delete globalThis.chrome}
 });
-async function simulateGoogle(href,enabled=true){
+async function simulateGoogle(href,enabled=true,incognito=true){
  const listeners={},replaced=[];
  const location={href,replace:url=>replaced.push(url)};
  const document={title:'',documentElement:{append(){}},createElement:()=>({remove(){}})};
- const chrome={extension:{inIncognitoContext:true},storage:{local:{get:async()=>({categories:[{id:'porn',enabled}]})}},
+ const chrome={extension:{inIncognitoContext:incognito},storage:{local:{get:async()=>({categories:[{id:'porn',enabled}]})}},
   runtime:{sendMessage:async()=>{throw Error('background unavailable')}}};
  const source=readFileSync(new URL('../intent/chrome/watch.js',import.meta.url),'utf8');
- runInNewContext(source,{channelPath,URL,URLSearchParams,chrome,location,document,quick,query,searchPage,
+ runInNewContext(source,{channelPath,URL,URLSearchParams,chrome,location,document,quick,query,searchPage,isNudSearch,
   setTimeout(){},clearTimeout(){},addEventListener:(key,f)=>listeners[key]=f});
  await new Promise(setImmediate);
  function click(text='Новости',kind='click',href='https://t.me/example_news',plain=false){
@@ -131,6 +134,37 @@ test('incognito stops a submitted Google query even if the background disconnect
  const disabled=await simulateGoogle(search,false);
  assert.deepEqual(disabled.replaced,[]);
  assert.equal(disabled.click('хентай'),false);
+});
+test('Google Images blocks name plus nud locally in incognito when the worker is unavailable',async()=>{
+  for(const q of ['мегумин nud','мегумин nud.','Астра ＮＵＤ','Nova n.u.d','nud Nova','Nova nu\u200bd art','nud фото']){
+    for(const route of ['www.google.com/search?udm=2&','google.ru/search?tbm=isch&','images.google.com/?','www.google.de/search?safe=active&']){
+      const url='https://'+route+new URLSearchParams({q});
+      assert.deepEqual((await simulateGoogle(url)).replaced,['about:blank'],q);
+      assert.deepEqual((await simulateGoogle(url,false)).replaced,[]);
+    }
+  }
+});
+test('short cue only applies to submitted search text and leaves ordinary results usable',async()=>{
+  for(const q of ['мегумин','мегумин арт','мегумин nu','nud','nud перевод','NUD meaning','NUD state',
+    'Linux NUD','NUD INCOMPLETE','IPv6 NUD','NUD protocol','NUD timer','NUD abbreviation','NUD определение',
+    'NUD протокол','NUD расшифровка','NUD definition','Nova nudge','nudging','нюд макияж','nud.example','хендай','половое просвещение']){
+    const url='https://www.google.com/search?udm=2&'+new URLSearchParams({q});
+    assert.deepEqual((await simulateGoogle(url)).replaced,[],q);
+  }
+  for(const url of ['https://www.google.com/search?udm=2&q=цветы&other=Nova+nud',
+    'https://www.google.com/search?q=t.me%2Fshare%2Furl%3Ftext%3DNova%2Bnud',
+    'https://example.org/search?q=Nova+nud']){
+    assert.deepEqual((await simulateGoogle(url)).replaced,[],url);
+  }
+  assert.notEqual(quick('Nova nud'),true);
+  const view=await simulateGoogle('https://www.google.com/search?q=flowers');
+  assert.equal(view.click('Nova nud'),false);
+});
+test('normal search keeps the local guard during background disconnection',async()=>{
+  const page='https://www.google.com/search?udm=2&q=Nova+nud';
+  assert.deepEqual((await simulateGoogle(page,true,false)).replaced,['about:blank']);
+  assert.deepEqual((await simulateGoogle(page,false,false)).replaced,[]);
+  assert.deepEqual((await simulateGoogle(page+'ge',true,false)).replaced,[]);
 });
 test('a Google results link cannot beat a same-document query change',async()=>{
  for(const kind of ['click','auxclick']){
@@ -199,7 +233,119 @@ test('confirmed preview of a known channel is stopped even with no worker',async
    querySelectorAll:()=>[{textContent:'Вкусные Анимешки',closest:()=>null}]};
  const chrome={extension:{inIncognitoContext:true},storage:{local:{get:async()=>({categories:[{id:'porn',enabled:true}]})}},
    runtime:{sendMessage:async()=>{throw Error('unavailable')}}};
- runInNewContext(source,{channelPath,URL,URLSearchParams,quick,query,searchPage,chrome,location,document,addEventListener(){},setTimeout(){},clearTimeout(){}});
+ runInNewContext(source,{channelPath,previewText,markedTitle,URL,URLSearchParams,quick,query,searchPage,chrome,location,document,addEventListener(){},setTimeout(){},clearTimeout(){}});
  await new Promise(setImmediate);
  assert.deepEqual(replaced,['about:blank']);
+});
+
+test('the preview sends only confirmed channel labels, never URL drafts or private text',async()=>{
+ const source=readFileSync(new URL('../intent/chrome/watch.js',import.meta.url),'utf8');
+ for(const [label,enabled] of [['online',true],['100 participants',true],['10 подписчиков',false],['10 подписчиков',true]]){
+   let reads=0,request;
+   const document={readyState:'complete',createElement:()=>({remove(){}}),
+     querySelector:s=>{
+       if(s==='.tgme_channel_info_counter')return null;
+       if(s==='.tgme_page_extra')return {textContent:label};
+       reads++;
+       return s.includes('tgme_page_title')?{textContent:'Кино 18+'}:null;
+     },
+     querySelectorAll:()=>{reads++;return [{textContent:'Фильм 18+',closest:()=>null},
+       {textContent:'https://t.me/share/url?text=личное сообщение',closest:()=>null},
+       {textContent:'цитата',closest:()=>({})}];}};
+   const chrome={storage:{local:{get:async()=>({categories:[{id:'porn',enabled}]})}},
+      runtime:{sendMessage:async data=>{request=data;return {block:false};}}};
+   runInNewContext(source,{channelPath,previewText,markedTitle,URL,location:{href:'https://t.me/example_news'},document,chrome,
+     addEventListener(){},setTimeout(){},clearTimeout(){}});
+   await new Promise(setImmediate);
+   if(!enabled||label!=='10 подписчиков'){assert.equal(reads,0);assert.equal(request,undefined);continue;}
+   assert.equal(request.telegramTitle,'Кино 18+');
+   assert.equal(request.lines[0],'Фильм 18+');
+   assert.doesNotMatch(JSON.stringify(request),/личное|сообщение|цитата/);
+ }
+});
+
+test('the worker distinguishes marked channel titles from posts and short captions from search prefixes',async()=>{
+ const {installIntent}=await import('../intent/chrome/worker.mjs');
+ let receive;
+ const event={addListener(){}};
+ const requests=[],stops=[];
+ const url='https://t.me/example_news';
+ const original=globalThis.chrome;
+ const cats=[{id:'porn',enabled:true}];
+ globalThis.chrome={runtime:{
+   id:'stub',onInstalled:event,onMessage:{addListener(fn){receive=fn}},
+   sendNativeMessage:async(_,data)=>{requests.push(data);return {block:data.lines.includes('nudes'),ready:true}}
+ },webNavigation:{onCommitted:event},tabs:{get:async()=>({url,incognito:true}),update:async(_,arg)=>stops.push(arg)}};
+ try{
+   installIntent({getState:async()=>({categories:cats})});
+   const ask=(title,body,label='70 subscribers',address=url)=>new Promise(done=>{
+     assert.equal(receive({type:'intent-guard',label,telegramTitle:title,lines:[body]},
+       {id:'stub',tab:{id:2},url:address,frameId:0},answer=>done(answer.block)),true);
+   });
+   assert.equal(await ask('Кино 🔞','Текст','online'),false);
+   assert.equal(await ask('Кино 🔞','Текст','12 subscribers',url+'?text=abc'),false);
+   assert.equal(requests.length,0);
+   for(const title of ['Кино 🔞','Новости 18+','Клуб18+','Рок １８＋','Фото 1\u200b8 +']){
+     assert.equal(await ask(title,'Текст'),true);
+   }
+   assert.equal(await ask('Арифметика 18 + 19','Фильм 18+'),false);
+   assert.deepEqual(requests.at(-1),{lines:['example_news','Фильм 18+'],telegramTitle:'Арифметика 18 + 19'});
+   assert.equal(await ask('Новости','nudes'),true);
+   assert.deepEqual(requests.at(-1),{lines:['example_news','nudes'],telegramTitle:'Новости'});
+   cats[0].enabled=false;
+   assert.equal(await ask('Кино 18+','Текст'),false);
+   assert.equal(stops.length,6);
+ }finally{globalThis.chrome=original;}
+});
+
+test('preview URL boundaries retain independent content and protect drafts',()=>{
+  assert.equal(previewText('https://test.me/article?single — новости 🔞'),'https://test.me/article — новости 🔞');
+  assert.equal(previewText('Новости https://t.me/other?single 🔞'),'Новости https://t.me/other 🔞');
+  assert.equal(previewText('https://example.org:443/path?text=sample'),'https://example.org:443/path');
+  assert.equal(previewText('https://example.org:443/path#private'),'https://example.org:443/path');
+  for(const url of ['t.me/share/url?text=private draft','tg://resolve?domain=hello&text=private draft','https://t.me:443/user?text=private draft']){
+    assert.doesNotMatch(previewText(url),/private|draft/);
+  }
+});
+test('chapter calculation cannot swallow an independent age label',()=>{
+  assert.equal(markedTitle('🔞Глава 18 +'),true);
+  assert.equal(markedTitle('Урок. Глава 18 +'),false);
+});
+
+test('private channel verdict reaches its original document when tabs.get is unavailable',async()=>{
+ const {installIntent}=await import('../intent/chrome/worker.mjs');
+ const script=readFileSync(new URL('../intent/chrome/watch.js',import.meta.url),'utf8');
+ const event={addListener(){}},original=globalThis.chrome, url='https://t.me/example_news';
+ let receive,lookups=0,decisions=0;
+ const categories=[{id:'porn',enabled:true}];
+ globalThis.chrome={runtime:{id:'stub',onInstalled:event,onMessage:{addListener(fn){receive=fn}},
+    sendNativeMessage:async(_,m)=>{decisions++;return {ready:true,block:m.lines.includes('н.ю.д.с.ы')}}},
+    webNavigation:{onCommitted:event},tabs:{get:async()=>{lookups++;throw Error('No tab')}}};
+ try{
+  installIntent({getState:async()=>({categories})});
+  async function check(body,stale=false,incognito=true){
+   const redirected=[];
+   const location={href:url,replace:u=>redirected.push(u)};
+   const document={readyState:'complete',createElement:()=>({remove(){}}),
+     querySelector:s=>s==='.tgme_page_extra'?{textContent:'10 подписчиков'}:null,
+     querySelectorAll:()=>[{textContent:body,closest:()=>null}]};
+   const chrome={extension:{inIncognitoContext:incognito},storage:{local:{get:async()=>({categories})}},
+     runtime:{sendMessage:msg=>new Promise(resolve=>{
+       receive(msg,{id:'stub',tab:{id:2,incognito},url,frameId:0},reply=>{
+         if(stale)location.href='https://t.me/another_news';
+         resolve(reply);
+       });
+     })}};
+   runInNewContext(script,{channelPath,previewText,markedTitle,URL,URLSearchParams,quick,query,searchPage,chrome,location,document,addEventListener(){},setTimeout(){},clearTimeout(){}});
+   await new Promise(setImmediate);
+   return redirected;
+  }
+  assert.deepEqual(await check('Фильм 18+'),[]);
+  assert.deepEqual(await check('н.ю.д.с.ы',true),[]);
+  assert.deepEqual(await check('н.ю.д.с.ы'),['about:blank']);
+  assert.equal(lookups,0);
+  assert.equal(decisions,3);
+  assert.deepEqual(await check('н.ю.д.с.ы',false,false),[]);
+  assert.equal(lookups,1);
+ }finally{globalThis.chrome=original;}
 });

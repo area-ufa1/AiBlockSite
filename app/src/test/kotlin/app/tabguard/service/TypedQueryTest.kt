@@ -20,6 +20,65 @@ class TypedQueryTest {
     private val scored = mutableListOf<String>()
     private val model = NeuralFilter { scored.add(it); if (it in setOf("пор", "хен", "пример")) 0.96 else 0.0 }
 
+    @Test fun standaloneTelegramAgeBadgesWaitForTheExistingPauseOnly() = runTest {
+        for (pkg in listOf("org.telegram.messenger", "org.telegram.messenger.web")) {
+            for (text in listOf("18+", "🔞", " １８＋ ", "1\u200B8 +", "🔞\uFE0F")) {
+                val before = testScheduler.currentTime
+                assertEquals(text, VerdictSource.KEYWORD, checkTypedQuery(pkg, text, rules, model)?.source)
+                assertEquals(text, 700L, testScheduler.currentTime - before)
+            }
+        }
+        assertTrue(scored.isEmpty())
+        for (text in listOf("18 + 19", "18", "118+", "Кино 18+", "Новости 🔞", "Женское здоровье 18+"))
+            assertNull(text, checkTypedQuery(apps.last(), text, rules, model))
+        assertNull(checkTypedQuery(apps.first(), "18+", rules, model))
+        assertNull(checkTypedQuery(apps.last(), "🔞", listOf(rules.single().copy(enabled = false)), model))
+        assertNull(checkTypedQuery(apps.last(), "18+", listOf(rules.single().copy(onlyHosts = setOf("example.org"))), model))
+    }
+
+    @Test fun neverClearProseContainingABadgeOnASeparateVerdict() {
+        for (v in listOf("18+", "🔞", " １８＋ ", "@PRGXXX"))
+            assertTrue(v, app.tabguard.core.ui.TelegramContent.clearableQuery(v))
+        for (v in listOf("18+19", "Новости 🔞", "Премьера 18+", "обычный текст", "@PRGXXXnews"))
+            assertFalse(v, app.tabguard.core.ui.TelegramContent.clearableQuery(v))
+    }
+
+    @Test fun typingOrNavigationCancelsAnAgeOnlySearch() = runTest {
+        val pkg = apps.last()
+        val tab = TabSnapshot(pkg, null, null, 10)
+        val check = ScreenCheck<String>(this)
+        val hits = mutableListOf<String>()
+        fun type(text: String) = check.submit(tab, text) {
+            if (checkTypedQuery(pkg, text, rules, model) != null) hits.add(text)
+        }
+        type("18+")
+        advanceTimeBy(699)
+        assertTrue(hits.isEmpty())
+        type("18+19")
+        advanceTimeBy(701)
+        type("🔞")
+        advanceTimeBy(699)
+        check.cancel()
+        advanceTimeBy(701)
+        assertTrue(hits.isEmpty())
+        type("18+")
+        advanceTimeBy(699)
+        assertTrue(hits.isEmpty())
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf("18+"), hits)
+    }
+
+    @Test fun exactTelegramChannelStopsBeforeTheModelAndTypingTimer() = runTest {
+        for (pkg in listOf("org.telegram.messenger", "org.telegram.messenger.web")) {
+            for (text in listOf("@PRGXXX", "prgxxx"))
+                assertEquals(VerdictSource.KEYWORD, checkTypedQuery(pkg, text, rules, model)?.source)
+        }
+        assertEquals(0L, testScheduler.currentTime)
+        assertTrue(scored.isEmpty())
+        assertNull(checkTypedQuery("org.telegram.messenger", "PRGXXXnews", rules, model))
+    }
+
     @Test fun typingThroughPrefixesScoresOnlyTheCompletedWord() = runTest {
         for (pkg in apps) for ((prefix, word) in listOf("пор" to "порт", "хен" to "хендай")) {
             val check = ScreenCheck<String>(this)
@@ -60,6 +119,33 @@ class TypedQueryTest {
             assertEquals(VerdictSource.NEURAL, checkTypedQuery(pkg, text, rules, high)?.source)
             assertEquals(700L, testScheduler.currentTime - before)
         }
+    }
+
+    @Test fun chromeChecksNameAndAbbreviationAfterPauseAndCancelsIfTypingContinues() = runTest {
+        val pkg = apps.first()
+        for (q in listOf("мегумин nud", "мегумин nud.", "Nova NUD", "nud Nova")) {
+            val before = testScheduler.currentTime
+            assertEquals(q, VerdictSource.KEYWORD, checkTypedQuery(pkg, q, rules, model)?.source)
+            assertEquals(700L, testScheduler.currentTime - before)
+        }
+        assertTrue(scored.isEmpty())
+        val check = ScreenCheck<String>(this)
+        val tab = TabSnapshot(pkg, null, null, 10)
+        val hits = mutableListOf<String>()
+        fun type(text: String) = check.submit(tab, text) {
+            if (checkTypedQuery(pkg, text, rules, model) != null) hits.add(text)
+        }
+        type("Nova nud")
+        advanceTimeBy(650)
+        type("Nova nudge")
+        advanceTimeBy(800)
+        assertTrue(hits.isEmpty())
+        assertEquals(listOf("Nova nudge"), scored)
+    }
+
+    @Test fun browserAbbreviationDoesNotBecomeATelegramSearchRule() = runTest {
+        assertNull(checkTypedQuery("org.telegram.messenger", "Nova nud", rules, model))
+        assertEquals(listOf("Nova nud"), scored)
     }
 
     @Test fun duplicateEventsDoNotPostponeTheDeadline() = runTest {

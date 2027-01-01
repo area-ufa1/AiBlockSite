@@ -5,6 +5,8 @@ import app.tabguard.core.ui.UiNode
 
 /** [UiNode] over a live accessibility node; children are fetched lazily. */
 class AccessibilityUiNode(private val node: AccessibilityNodeInfo) : UiNode {
+    internal fun represents(other: AccessibilityNodeInfo) = node == other
+
     override val viewId: String? get() = node.viewIdResourceName
     override val className: String? get() = node.className?.toString()
     override val text: String? get() = node.text?.toString()

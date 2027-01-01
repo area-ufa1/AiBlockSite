@@ -1,9 +1,10 @@
-import {active,channelPath,channelPreview,query,review,telegram} from './policy.mjs';
+import {active,channelPath,channelPreview,query,review,telegram,isNudSearch,searchPage,quick,previewText,markedTitle} from './policy.mjs';
 
 const pending=new Map();
 const blocked = () => chrome.runtime.getURL('intent/blocked.html');
-const classify = async lines => {
-  const result=await chrome.runtime.sendNativeMessage('com.tabguard.intent',{lines});
+const classify = async (lines,telegramTitle=null) => {
+  const data=telegramTitle===null?{lines}:{lines,telegramTitle};
+  const result=await chrome.runtime.sendNativeMessage('com.tabguard.intent',data);
   return result?.block===true;
 };
 export async function localBlock(tabId,url) {
@@ -15,7 +16,7 @@ export async function localBlock(tabId,url) {
     return true;
   } catch { return false; }
 }
-const serviceDomains=['storyengine.live','x.com','twitter.com'];
+const serviceDomains=['storyengine.live','x.com','twitter.com','betterwaifu.art','betterwaifu.com'];
 const servicePatterns=serviceDomains.flatMap(domain=>['*://*.'+domain+'/*','*://*.'+domain+'./*']);
 function blockedService(url) {
   try {
@@ -25,13 +26,17 @@ function blockedService(url) {
   } catch {return false;}
 }
 export function installIntent(store) {
-  async function decide(url,lines) {
+  async function decide(url,lines,telegramTitle=null) {
     const {categories}=await store.getState();
     if(!active(categories))return false;
-    const key=JSON.stringify(lines);
+    if(searchPage(url) && isNudSearch(lines[0]))return true;
+    const preview=telegramTitle!==null;
+    if(preview && (markedTitle(telegramTitle) || [telegramTitle,...lines].some(x=>quick(x)===true)))return true;
+    const key=JSON.stringify([telegramTitle,lines]);
     let promise=pending.get(key);
     if(!promise) {
-      promise=review(lines,{enabled:true,valid:()=>true,classify});
+      // Short channel captions are complete words, unlike a prefix in a search box.
+      promise=preview?classify(lines,telegramTitle).catch(()=>false):review(lines,{enabled:true,valid:()=>true,classify});
       pending.set(key,promise);
       promise.finally(()=>pending.delete(key));
     }
@@ -42,7 +47,9 @@ export function installIntent(store) {
   }
   // A bookmark or direct link has no search term. Retry on commit if the pending URL isn't visible yet.
   chrome.webNavigation.onBeforeNavigate?.addListener(d=>{
-    if(d.frameId===0 && blockedService(d.url))blockService(d.tabId,d.url).catch(()=>{});
+    if(d.frameId===0 && (blockedService(d.url) || isNudSearch(query(d.url)))) {
+      blockService(d.tabId,d.url).catch(()=>{});
+    }
   });
   chrome.runtime.onInstalled.addListener(async()=>{
     try {
@@ -60,7 +67,9 @@ export function installIntent(store) {
          await decide(local,['anime']) &&
          !(await decide(local,['хендай'])) &&
          await decide(local,channelPreview('123 subscribers',()=>['хент манга тгк'])) &&
-         await classify(['эротика канал'])) await classify(['проверка фильтра поиска']);
+         await classify(['эротика канал']) &&
+         await classify(['tgqacheckq87','приват 🔞'],'Новости') &&
+         !(await classify(['tgqacheckq87','Фильм 18+'],'Новости'))) await classify(['проверка фильтра поиска']);
     } catch { /* No host on a non-configured PC. */ }
   });
   async function inspect(id,url) {
@@ -77,11 +86,18 @@ export function installIntent(store) {
     (async()=>{
       const term=query(url);
       const name=channelPath(url);
-      let lines=term?[term]:[];
+      let lines=term?[term]:[],title=null;
       if(name && typeof m.label==='string' && Array.isArray(m.lines)) {
-        lines=channelPreview(m.label,()=>[name,...m.lines].filter(x=>typeof x==='string'&&x.trim()).slice(0,6).map(x=>x.slice(0,1000)));
+        lines=channelPreview(m.label,()=>{
+          title=typeof m.telegramTitle==='string'?previewText(m.telegramTitle.slice(0,512)).slice(0,512):'';
+          return [name,...m.lines.slice(0,5)].filter(x=>typeof x==='string'&&x.trim())
+            .map(x=>previewText(x.slice(0,1000)).slice(0,1000)).filter(Boolean);
+        });
       }
-      if(!lines.length || !(await decide(url,lines)))return false;
+      if(!lines.length || !(await decide(url,lines,title)))return false;
+      // A spanning worker may receive the private page's message but be unable to
+      // look up that tab. The sender rechecks its URL and request before blanking.
+      if(title!==null && sender.tab.incognito===true)return true;
       return await localBlock(sender.tab.id,url);
     })().then(block=>reply({block}),()=>reply({block:false}));
     return true;
