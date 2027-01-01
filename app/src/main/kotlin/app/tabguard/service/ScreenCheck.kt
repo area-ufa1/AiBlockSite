@@ -7,12 +7,13 @@ import kotlinx.coroutines.launch
 
 /** Keep just the current work. No query survives completion or a switch of screen. */
 internal class ScreenCheck<T>(private val scope: CoroutineScope) {
-    private var pending: Pair<TabSnapshot, T>? = null
+    // A replaced global field may have the same window and text but must get a fresh deadline.
+    private var pending: Triple<TabSnapshot, T, Any?>? = null
     private var job: Job? = null
 
     @Synchronized
-    fun submit(tab: TabSnapshot, value: T, action: suspend CoroutineScope.() -> Unit) {
-        val key = tab to value
+    fun submit(tab: TabSnapshot, value: T, source: Any? = null, action: suspend CoroutineScope.() -> Unit) {
+        val key = Triple(tab, value, source)
         if (pending == key && job?.isActive == true) return
         cancel()
         pending = key

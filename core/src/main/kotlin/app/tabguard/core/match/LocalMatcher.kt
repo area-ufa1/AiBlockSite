@@ -42,9 +42,17 @@ object LocalMatcher {
             }
         }?.let { return Verdict.Block(it.id, VerdictSource.PREFIX) }
         val adult = enabled.firstOrNull { it.adultFilter && it.appliesTo(host) }
-        if (adult != null && AdultIntent.searchTerms(url, host).any { term ->
-                AdultIntent.matches(term) || adult.hasKeyword(listOf(tokenize(term)))
-            }) return Verdict.Block(adult.id, VerdictSource.KEYWORD)
+        if (adult != null) {
+            val trusted = tab.trustedAddress && !TelegramProfile.isTelegram(tab.packageName)
+            val provider = trusted && host != null && AdultIntent.searchProvider(host)
+            val images = provider && AdultIntent.imageSearch(host, url)
+            val displayedQuery = trusted && host == null && tab.packageName == "com.android.chrome" &&
+                AdultIntent.matchesSearchShortcut(url)
+            if (displayedQuery || AdultIntent.searchTerms(url, host).any { term ->
+                    AdultIntent.matches(term) || (provider && AdultIntent.matchesSearchShortcut(term, images)) ||
+                        adult.hasKeyword(listOf(tokenize(term)))
+                }) return Verdict.Block(adult.id, VerdictSource.KEYWORD)
+        }
         return null
     }
 
@@ -56,9 +64,27 @@ object LocalMatcher {
         val address = tab.url?.let { AdultIntent.withoutDraft(it, host) }?.let(AdultIntent::stripDraft)
         val texts = listOfNotNull(title, address).map(::tokenize)
         enabled.filter { it.appliesTo(host) }.firstOrNull { c ->
-            (c.adultFilter && title?.let(AdultIntent::matches) == true) || c.hasKeyword(texts)
+            (c.adultFilter && title != null && (AdultIntent.matches(title) || searchTitle(tab, title))) ||
+                c.hasKeyword(texts)
         }?.let { return Verdict.Block(it.id, VerdictSource.KEYWORD) }
         return null
+    }
+
+    private fun searchTitle(tab: TabSnapshot, title: String): Boolean {
+        if (!tab.trustedAddress || TelegramProfile.isTelegram(tab.packageName)) return false
+        val address = tab.url ?: return false
+        val host = extractHost(address) ?: return false
+        return AdultIntent.googleTitleShortcut(host, address, title)
+    }
+
+    /** Recheck before navigating back. A collapsed address can represent different searches. */
+    fun sameBrowserPage(checked: TabSnapshot, live: TabSnapshot): Boolean {
+        if (live.trustedAddress != checked.trustedAddress) return false
+        val current = live.url ?: return false
+        val matched = checked.url ?: return false
+        if (normalizeForPrefix(current) != normalizeForPrefix(matched)) return false
+        return checked.title == live.title || checked.title == null ||
+            !searchTitle(checked, AdultIntent.stripDraft(checked.title))
     }
 
     internal fun Category.appliesTo(host: String?) =
@@ -74,10 +100,21 @@ object LocalMatcher {
         return TabSnapshot(pkg, url, query)
     }
 
-    fun browserInput(pkg: String, value: String, categories: List<Category>): Verdict.Block? {
+    @JvmOverloads
+    fun browserInput(
+        pkg: String, value: String, categories: List<Category>, afterPause: Boolean = false,
+    ): Verdict.Block? {
         val tab = inputTab(pkg, value)
         if (isAllowlisted(tab)) return null
-        return match(tab, categories.filter { it.adultFilter })
+        // Only check explicit text here. Pasted URL parameters wait for a committed address.
+        val adult = categories.filter { it.adultFilter }
+        val text = tab.title
+        if (tab.url == null && text != null && (AdultIntent.namedSearchService(text, editing = !afterPause) ||
+                (afterPause && AdultIntent.matchesPausedSearch(text)))) {
+            adult.firstOrNull { it.enabled && it.appliesTo(null) }
+                ?.let { return Verdict.Block(it.id, VerdictSource.KEYWORD) }
+        }
+        return match(tab.copy(trustedAddress = false), adult)
     }
 
     private fun Category.hasKeyword(texts: List<List<String>>) =

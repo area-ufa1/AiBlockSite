@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {installIntent} from '../intent/chrome/worker.mjs';
 
-async function navigate(url,{incognito=true,enabled=true,frameId=0,pendingUrl,event='onCommitted'}={}) {
+async function navigate(url,{incognito=true,enabled=true,frameId=0,pendingUrl,event='onCommitted',currentUrl=url}={}) {
   const hooks={},redirects=[],native=[],installed=[];
   const webNavigation={};
   for(const name of ['onBeforeNavigate','onCommitted','onHistoryStateUpdated','onReferenceFragmentUpdated']){
@@ -19,7 +19,7 @@ async function navigate(url,{incognito=true,enabled=true,frameId=0,pendingUrl,ev
           return host===domain || host.endsWith('.'+domain);
         })?[{id:21,url}]:[];
       },
-      get:async()=>({url,incognito,pendingUrl}),
+      get:async()=>({url:currentUrl,incognito,pendingUrl}),
       update:async(id,change)=>redirects.push([id,change.url])
     },
     runtime:{
@@ -38,6 +38,22 @@ async function navigate(url,{incognito=true,enabled=true,frameId=0,pendingUrl,ev
   } finally { delete globalThis.chrome; }
 }
 
+test('submitted name and nud uses local navigation guards even before the image search commits',async()=>{
+  for(const q of ['мегумин nud','мегумин nud.','Nova NUD']){
+    const url='https://www.google.com/search?'+new URLSearchParams({q,udm:2,safe:'active'});
+    const starting={event:'onBeforeNavigate',currentUrl:'https://www.google.com/'};
+    assert.deepEqual(await navigate(url,starting),[]);
+    assert.deepEqual(await navigate(url,{...starting,pendingUrl:url}),[[21,'about:blank']]);
+    assert.deepEqual(await navigate(url,{event:'onCommitted'}),[[21,'about:blank']]);
+    for(const event of ['onBeforeNavigate','onCommitted','onHistoryStateUpdated','onReferenceFragmentUpdated']){
+      assert.deepEqual(await navigate(url,{event}),[[21,'about:blank']],event);
+      assert.deepEqual(await navigate(url,{event,incognito:false}),[[21,'chrome-extension://test/intent/blocked.html']]);
+      for(const opts of [{enabled:false},{frameId:1},{pendingUrl:'https://example.org/'}]){
+        assert.deepEqual(await navigate(url,{event,...opts}),[]);
+      }
+    }
+  }
+});
 test('direct Story Engine navigation is blocked without a search or title',async()=>{
   for(const url of ['https://storyengine.live/chat','http://STORYENGINE.live:8080/','https://www.storyengine.live./','https://m.chat.storyengine.live/?q=hello']){
     assert.deepEqual(await navigate(url),[[21,'about:blank']],url);
@@ -85,4 +101,20 @@ test('X rule spares lookalikes, disabled protection, other tabs and subframes',a
   for(const opts of [{enabled:false},{event:'reload',enabled:false},{frameId:1},{pendingUrl:'https://example.org/'}]){
     assert.deepEqual(await navigate('https://x.com/home',opts),[]);
   }
+});
+test('Better Waifu only blocks the two domains and their subdomains while enabled',async()=>{
+  for(const host of ['betterwaifu.art','betterwaifu.com']){
+    for(const url of ['https://'+host+'/', 'http://m.'+host+'./app', 'https://www.'+host+'/']){
+      assert.deepEqual(await navigate(url),[[21,'about:blank']],url);
+      assert.deepEqual(await navigate(url,{incognito:false}),[[21,'chrome-extension://test/intent/blocked.html']],url);
+      for(const event of ['reload','onBeforeNavigate','onHistoryStateUpdated']){
+        assert.deepEqual(await navigate(url,{event}),[[21,'about:blank']],url);
+      }
+      assert.deepEqual(await navigate(url,{enabled:false}),[]);
+    }
+    for(const url of ['https://not'+host+'/', 'https://'+host+'.example.org/', 'https://'+host+'@safe.test/']){
+      assert.deepEqual(await navigate(url),[],url);
+    }
+  }
+  for(const url of ['https://betterlife.com/', 'https://betterwife.art/'])assert.deepEqual(await navigate(url),[]);
 });

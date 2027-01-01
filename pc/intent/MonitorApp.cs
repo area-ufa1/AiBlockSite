@@ -26,6 +26,8 @@ sealed class Cover : Form {
 sealed class MonitorApp : ApplicationContext {
     readonly System.Windows.Forms.Timer tick=new(){Interval=750};
     readonly System.Windows.Forms.Timer focus=new(){Interval=120};
+    readonly System.Windows.Forms.Timer search=new(){Interval=120};
+    bool checkingSearch;
     readonly Cover cover=new();
     readonly NotifyIcon icon=new(){Icon=SystemIcons.Shield,Text="Страж · локальный фильтр"};
     static readonly string Account=System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value;
@@ -39,12 +41,30 @@ sealed class MonitorApp : ApplicationContext {
     string? fingerprint;
     bool denied;
     long demoUntil,retryAt;
-    static string Signature(ChannelUI.Frame f)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\0',f.Lines))));
+    static string Signature(ChannelUI.Frame f)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\0',f.Lines.Prepend(f.Title)))));
     public MonitorApp(bool demo) {
         trial=demo;
         if(!trial){
             _=Task.Run(()=>Bridge.Serve(evaluator,stop.Token));
             icon.Visible=true;
+            // Independent of potentially slow inference on public posts.
+            search.Tick+=async (_,_)=>{
+                if(checkingSearch||disposed)return;
+                checkingSearch=true;
+                try{
+                    if(await Task.Run(TelegramSearch.Check) && !disposed)
+                        icon.ShowBalloonTip(1800,"Страж вкладок","Поиск канала остановлен.",ToolTipIcon.Info);
+                }catch(System.Windows.Automation.ElementNotAvailableException){}
+                 catch(System.Runtime.InteropServices.COMException){}
+                 catch(System.Windows.Automation.ElementNotEnabledException){}
+                 catch(TimeoutException){}
+                 catch(InvalidOperationException){}
+                 catch(ArgumentException){}
+                 catch(System.ComponentModel.Win32Exception){}
+                 catch(UnauthorizedAccessException){}
+                finally{checkingSearch=false;}
+            };
+            search.Start();
             icon.DoubleClick+=(s,e)=>icon.ShowBalloonTip(4500,"Страж вкладок",icon.Text+"\nПроверяются поиск и подтверждённые каналы.",ToolTipIcon.Info);
         }
         tick.Tick+=async (_,_)=>await Update();
@@ -70,7 +90,7 @@ sealed class MonitorApp : ApplicationContext {
             string key=Signature(capture);
             if(key!=fingerprint || (retryAt!=0 && Environment.TickCount64>=retryAt)){
                 cover.Hide(); denied=false; fingerprint=null;
-                var (block,ready)=await Task.Run(()=>evaluator.Evaluate(capture.Lines));
+                var (block,ready)=await Task.Run(()=>evaluator.EvaluateTelegram(capture.Title,capture.Lines));
                 if(disposed)return;
                 retryAt=ready?0:Environment.TickCount64+30000;
                 if(block||trial){
@@ -102,7 +122,7 @@ sealed class MonitorApp : ApplicationContext {
     protected override void Dispose(bool disposing) {
         if(disposing && !disposed){
             disposed=true;
-            stop.Cancel();tick.Dispose();focus.Dispose();cover.Dispose();icon.Visible=false;icon.Dispose();
+            stop.Cancel();tick.Dispose();focus.Dispose();search.Dispose();cover.Dispose();icon.Visible=false;icon.Dispose();
             exit.Dispose();verified.Dispose();evaluator.Dispose();stop.Dispose();
         }
         base.Dispose(disposing);

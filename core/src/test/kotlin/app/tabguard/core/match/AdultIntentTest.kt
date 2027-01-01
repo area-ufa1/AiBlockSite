@@ -68,6 +68,20 @@ class AdultIntentTest {
         }
     }
 
+    @Test fun betterWaifuDomainsAreScopedToTheAdultFilter() {
+        for (host in listOf("betterwaifu.art", "betterwaifu.com")) {
+            for (url in listOf(host, "https://www.$host/", "http://m.$host.:8080/a", host.uppercase())) {
+                assertEquals(url, VerdictSource.DOMAIN, address(url))
+                assertNull(address(url, rule.copy(enabled = false)))
+                assertNull(address(url, rule.copy(adultFilter = false)))
+            }
+            for (url in listOf("not$host", "$host.example.org", "https://$host@safe.test/", "safe.test/$host"))
+                assertNull(url, address(url))
+        }
+        assertNull(address("betterlife.com"))
+        assertNull(address("betterwife.art"))
+    }
+
     @Test fun serviceIdentity() {
         for (url in listOf("storyengine.live", "https://www.storyengine.live/", "m.storyengine.live:443/abc",
             "https://storyengine.live./chat")) assertEquals(url, VerdictSource.DOMAIN, address(url))

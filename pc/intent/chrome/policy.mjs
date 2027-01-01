@@ -37,6 +37,39 @@ export function channelPath(href) {
 export function channelPreview(label,read) {
   return /^\d[\d,. \u00a0\u202f]*(?:[kmbкм]|тыс\.?|млн)?\s+(?:subscribers?|подписчик(?:а|ов)?)$/iu.test(label.trim())?read():[];
 }
+// Only a submitted query can use this cue. Do not apply it to channel names or link headings.
+// This function is also bundled by stage.mjs, so keep its dependencies inside the function.
+export function isNudSearch(text) {
+  if(!text || text.length>128 || /[/?#@:=&]/.test(text))return false;
+  const normalized=text.normalize('NFKC').toLowerCase().replace(/[\p{Cf}\p{Mn}]/gu,'').trim();
+  if(!normalized.includes('n') || /^[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+\.?$/u.test(normalized))return false;
+  const words=normalized.match(/[\p{L}\p{N}]+/gu) || [];
+  if(words.length<2 || words.length>7)return false;
+  const parts=words.filter(word=>!/^(?:art|fanart|pics|images?|pictures|wallpaper|фото|арт|картинки|обои)$/.test(word));
+  if(parts.length===1)return parts[0]==='nud';
+  if(parts.length!==2 && parts.length!==4)return false;
+  // Disambiguate dictionary lookups and Neighbor Unreachability Detection (NUD).
+  function pair(name,cue) {
+    if(!/^\p{L}{3,40}$/u.test(name))return false;
+    if(/^(?:meaning|translate|translation|abbreviation|acronym|definition|перевод|значение|словарь|определение|расшифровка|аббревиатура)$/.test(name))return false;
+    if(/^(?:linux|network|kernel|neighbou?r|netlink|ndp|protocol|timer|timeout|протокол|таймер|сеть|состояние)$/.test(name))return false;
+    if(/^(?:state|states|status|failed|reachable|stale|probe|incomplete|delay|permanent|noarp|none)$/.test(name))return false;
+    return cue.length===1 ? cue[0]==='nud' : cue.join(' ')==='n u d';
+  }
+  return pair(parts[0],parts.slice(1)) || pair(parts.at(-1),parts.slice(0,-1));
+}
+// Restrict this to public preview text. Do not expose link payloads to the model.
+export function previewText(value) {
+  const text=value.normalize('NFKC').replace(/[\p{Cf}\p{Mn}]/gu,'');
+  const draft=/(?<![\p{L}\d@._-])(?:tg:\/\/|(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.(?:me|org|dog))(?::\d+)?\/)[^\s?#]*[?#](?=(?:[^\s#]*&)?(?:text|message|draft)=)/iu.exec(text);
+  const visible=draft?text.slice(0,draft.index+draft[0].length-1):text;
+  return visible.replace(/(?<![\p{L}\d@._-])(?:tg:\/\/\S+|(?:https?:\/\/)?(?:[\p{L}\d-]+\.)+[\p{L}]{2,}(?::\d{1,5})?(?:[/?#][^\s]*)?)/giu,
+      url=>url.split(/[?#]/,1)[0]).trim();
+}
+export function markedTitle(title) {
+  const text=title.replace(/(?<![\p{L}\p{N}_])(?:глава|главы|том|chapter|volume)\s+18\s+\+/giu,' ');
+  return /🔞|(?<!\d)18\s*\+(?!\s*(?:\(?\s*\d|\(?\s*\p{L}\s*[=+*/×−-]))/u.test(text);
+}
 export function quick(text) {
   const s=text.normalize('NFKC').toLowerCase().replace(/[\p{Cf}\p{Mn}]/gu,'').replaceAll('ё','е');
   if(/^(?:как (?:высушить|помыть|искупать) )?(?:мокрая |мокрую )?(?:кошка|кошку|котенка|котенок|киска|киску)(?: после (?:дождя|купания|ванны))?[.!?]?$/u.test(s))return false;

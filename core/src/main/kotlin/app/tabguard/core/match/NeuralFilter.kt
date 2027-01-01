@@ -11,7 +11,7 @@ import java.util.concurrent.CancellationException
 /** Second opinion for explicit search fields and already identified channel text only. */
 class NeuralFilter(private val score: (String) -> Double) {
     fun input(pkg: String, value: String, categories: List<Category>): Verdict.Block? {
-        LocalMatcher.browserInput(pkg, value, categories)?.let { return it }
+        LocalMatcher.browserInput(pkg, value, categories, afterPause = true)?.let { return it }
         val tab = LocalMatcher.inputTab(pkg, value)
         if (LocalMatcher.isAllowlisted(tab)) return null
         return if (tab.url != null) address(tab, categories)
